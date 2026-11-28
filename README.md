@@ -6,6 +6,32 @@ Four frames of a video, and the model has to say which action is under way befor
 
 *Masks drawn by the real pretraining code on a validation clip. As the bias `b` grows, the hidden patches move from the first frame to the last, and rebuilding the clip turns into predicting how the motion continues. Try it with sliders in [`simulation/web/index.html`](simulation/web/index.html) (opens in any browser).*
 
+## Two ways to learn from unlabeled video
+
+Only 45k labeled clips, and no pretrained weights allowed in the closed world: the encoder first has to learn what video looks like on its own. Both methods below hide most of the clip and ask the network to fill it in. They differ in *what* has to be filled in.
+
+### VideoMAE: rebuild the missing pixels
+
+![VideoMAE](figures/videomae_diagram.png)
+
+Each frame is cut into $14 \times 14$ patches of $16 \times 16$ pixels, so a clip is $N = 784$ tokens. A random set $M$ of them is hidden. A ViT-B encoder $f_\theta$ only sees the visible tokens, about 20% of the clip, which makes pretraining cheap. A light decoder $d_\psi$ puts a learned mask token at every hidden position and predicts the pixels there. The loss is the squared error on hidden patches only:
+
+$$\mathcal{L}_{\text{MAE}} = \frac{1}{|M|} \sum_{i \in M} \big\lVert d_\psi\big(f_\theta(x_{\text{visible}})\big)_i - \tilde{x}_i \big\rVert_2^2$$
+
+where $\tilde{x}_i$ is patch $i$ normalized by its own mean and standard deviation, so that a flat wall costs as much as a textured hand. After pretraining the decoder is thrown away, and the encoder is fine-tuned with a linear head on the mean of its tokens.
+
+### JEPA: predict the missing meaning
+
+![JEPA](figures/jepa_diagram.png)
+
+Pixels carry a lot of detail that does not matter for recognizing an action (lighting, texture, sensor noise). A JEPA predicts *representations* instead. A context encoder $f_\theta$ reads the visible patches, and a predictor $g_\phi$, told the positions of the hidden ones, predicts their features. The targets come from a second encoder $f_{\bar\theta}$ that sees the full clip:
+
+$$\mathcal{L}_{\text{JEPA}} = \frac{1}{|M|} \sum_{i \in M} \big\lVert g_\phi\big(f_\theta(x_{\text{visible}}),\, i\big) - \mathrm{sg}\big(f_{\bar\theta}(x)\big)_i \big\rVert_1, \qquad \bar\theta \leftarrow \tau\,\bar\theta + (1 - \tau)\,\theta$$
+
+With both encoders trained freely, the trivial solution is to map every clip to the same vector, which makes the loss zero. Two choices prevent it: the target encoder gets no gradient ($\mathrm{sg}$, stop-gradient) and only follows the context encoder slowly, as an exponential moving average with $\tau$ close to 1. V-JEPA 2, pretrained this way by Meta on over a million hours of video, is the open-world model here; on top of it, a single learned query attends over its tokens to classify the clip.
+
+In the closed world I built on VideoMAE, whose main selling point is data efficiency (its paper reaches good accuracy from a few thousand videos), and also wrote a small JEPA from scratch (see below).
+
 ## The idea
 
 Masked autoencoders learn by rebuilding hidden patches. Standard VideoMAE hides them uniformly in time, but the task here is "see the beginning, guess the rest". So the masking ratio of frame $t$ grows with time:
@@ -45,10 +71,10 @@ One lesson worth keeping: a random hold-out carved from the training set overest
 ## What else we tried
 
 **Pretraining.**
-- *Frame differences as input.* Feeding $[F_1, F_2 - F_1, F_3 - F_2, F_4 - F_3]$ makes motion explicit, a cheap stand-in for optical flow. It matched uniform masking but did not beat the anticipation bias.
+- *Frame differences as input.* Feeding $[F_1, F_2 - F_1, F_3 - F_2, F_4 - F_3]$ makes motion explicit, a cheap stand-in for optical flow, as in the RGB-difference stream of [TSN](https://arxiv.org/abs/1608.00859). It matched uniform masking but did not beat the anticipation bias.
 - *Space and time split apart.* An image MAE on each frame, then a small Transformer over the four frame embeddings. Weaker on its own, built mostly to bring diversity to an ensemble.
 - *Masking ratio.* Image MAE works best around 75%, VideoMAE around 90%. Four frames sit in between, and 80% beat both ends.
-- *Predicting in latent space.* A small JEPA written from scratch (ResNet18 encoder, EMA target, Transformer predictor) predicts the features of hidden frames instead of their pixels. It is in the repository but never reached a submission.
+- *Predicting in latent space.* Following [I-JEPA](https://arxiv.org/abs/2301.08243) and [V-JEPA](https://arxiv.org/abs/2404.08471), a small JEPA written from scratch (ResNet18 encoder, EMA target, Transformer predictor) predicts the features of hidden frames instead of their pixels. It is in the repository but never reached a submission.
 
 **Fine-tuning.**
 - *Learning rate.* At $5 \times 10^{-4}$, a standard value for ViTs, all four pretrained encoders collapsed to about 15% accuracy. At $10^{-4}$ the same encoders reach 40%: with little data, the learning rate decides whether pretraining survives at all.
@@ -57,21 +83,28 @@ One lesson worth keeping: a random hold-out carved from the training set overest
 - *Ensembles and test-time augmentation.* Averaging three VideoMAE models did worse than the best one alone: same backbone, same data, same fine-tuning, so they make the same mistakes. Five-crop TTA helped V-JEPA 2 by about a point and hurt VideoMAE.
 
 **Open world.**
-- *Attentive probe.* A single learned query attending over V-JEPA 2's 512 tokens replaces mean pooling, so the model chooses which space-time regions matter.
-- *Eight frames and LoRA.* Resampling to 8 frames alone changed nothing (0.63). Freezing the backbone and training rank-16 LoRA adapters, 0.5% of the weights, reached 0.65.
-- *Video Swin* (Kristen Boitier). Kinetics-400 weights, frames repeated to 32 to fit the pretrained model, lower learning rate for the backbone than for the head. Best variant at 0.434.
+- *Attentive probe*, from [V-JEPA](https://arxiv.org/abs/2404.08471). A single learned query attending over V-JEPA 2's 512 tokens replaces mean pooling, so the model chooses which space-time regions matter.
+- *Eight frames and LoRA.* Resampling to 8 frames alone changed nothing (0.63). Freezing the backbone and training rank-16 [LoRA](https://arxiv.org/abs/2106.09685) adapters, 0.5% of the weights, reached 0.65.
+- *[Video Swin](https://arxiv.org/abs/2106.13230)* (Kristen Boitier). Kinetics-400 weights, frames repeated to 32 to fit the pretrained model, lower learning rate for the backbone than for the head. Best variant at 0.434.
 - *An off-the-shelf VideoMAE.* The SSv2 checkpoint from HuggingFace expects 16 frames, and its position embeddings break on shorter clips. Even resampled to 16 frames it stopped at 0.51.
 
 **Reading the errors.** The confusion matrix shows four families of mistakes, and each one suggested an idea:
 
 | Confusion | Example | Idea tried |
 |---|---|---|
-| Inverse actions | opening / closing | auxiliary head predicting whether the clip plays forward or backward |
+| Inverse actions | opening / closing | auxiliary head predicting whether the clip plays forward or backward, as in [Shuffle and Learn](https://arxiv.org/abs/1603.08561) |
 | Direction of motion | moving up / down | second branch fed with motion maps $\lvert I_{t+1} - I_t \rvert$ |
 | Real or pretended | picking up / pretending to pick up | less regularization to catch finer cues (no gain) |
 | Final spatial relation | putting into / onto / next to | auxiliary loss on the object relation, more weight on the last frames |
 
 These families remain the main source of errors: with four frames, the end of the action that would separate them is often not in the clip at all, which is exactly why the task is about anticipation.
+
+**Closest recent papers, and what they would add.** Anticipation-biased masking belongs to a family of work on *where* to mask. None of the papers below was reproduced here; they are the next steps I would take.
+- *MGMAE* (Huang et al., ICCV 2023) moves the mask along optical flow so that the model cannot copy a patch from the next frame. Our bias shapes the mask in time, theirs along motion; the two combine naturally.
+- *AdaMAE* (Bandara et al., CVPR 2023) learns the masking distribution with a small sampling network instead of fixing it by hand. It would tell whether the 63% to 93% schedule is close to what a learned policy picks.
+- *Masked Motion Encoding* (Sun et al., CVPR 2023) reconstructs motion trajectories instead of pixels, which targets exactly the "direction of motion" confusions above.
+- *VideoMAE V2* (Wang et al., CVPR 2023) also masks the decoder input, which cuts pretraining cost enough to train much longer. Longer pretraining is the main lever left in the closed world.
+- *Anticipative Video Transformer* (Girdhar and Grauman, ICCV 2021) adds a loss that predicts the features of future frames during supervised training: an anticipation objective at fine-tuning time, complementary to ours at pretraining time.
 
 The [report](report/report.pdf) covers the architecture in detail, every number behind this list, and the full results tables.
 
@@ -89,12 +122,12 @@ python pretrain_videomae.py experiment=v2_anticipation_pretrain
 python train.py experiment=v2_anticipation_finetune model.encoder_checkpoint=checkpoints/v2_anticipation_pretrain.pt
 ```
 
-`python simulation/make_animation.py` and `python scripts/plot_results.py` rebuild every figure on a CPU in a few seconds.
+`python simulation/make_animation.py`, `python simulation/make_diagrams.py` and `python scripts/plot_results.py` rebuild every figure on a CPU in a few seconds.
 
 ```
 src/models/     VideoMAE (V1 to V3), MAE-2D + temporal Transformer (V4), JEPA-lite, V-JEPA 2
 src/configs/    one Hydra file per run
-simulation/     animation, sample clips, interactive page
+simulation/     animation, diagrams, sample clips, interactive page
 report/         full write-up (PDF and LaTeX)
 ```
 
