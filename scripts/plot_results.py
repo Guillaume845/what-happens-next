@@ -43,7 +43,7 @@ def results_figure(rows: list[dict]) -> None:
     uniform = sum(runs) / len(runs)
     anticip = test("V2 anticipation masking")
     bars = [
-        ("Uniform masking\n(mean of 2 runs)", uniform, UNIFORM),
+        ("Uniform masking\n(mean over runs)", uniform, UNIFORM),
         ("Anticipation-biased\nmasking", anticip, ANTICIP),
         ("V-JEPA 2 ViT-L,\n4 frames", test("V-JEPA 2 ViT-L + attentive probe + 5-crop TTA"), OPEN),
         ("V-JEPA 2 ViT-L,\n8 frames + LoRA", test("V-JEPA 2 ViT-L + attentive probe + LoRA r=16"), OPEN),

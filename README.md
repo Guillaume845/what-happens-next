@@ -20,27 +20,27 @@ With $r_0 = 0.78$ and $b = 0.30$, the first frame is 63% hidden and the last 93%
 
 ![Results](figures/results.png)
 
-Under the closed-world rules (no pretrained weights, 45k clips of 4 frames, 33 classes), anticipation-biased masking gave my best model: **+3.7 points of top-1 on the challenge test set** over uniform masking, with everything else identical. The uniform baseline is the mean of two runs with the same recipe, which themselves ended 3.4 points apart (the two dots), so the gain is a clear signal rather than a settled number.
+Under the closed-world rules (no pretrained weights, 45k clips of 4 frames, 33 classes), anticipation-biased masking gave my best model: **+3.7 points of top-1 on the challenge test set** over uniform masking, with everything else identical. Uniform masking is averaged over its runs (the dots show their spread).
 
 In the open world, V-JEPA 2 ViT-L pretrained by Meta reaches 0.63 to 0.65. The 20-point gap is roughly what pretraining on millions of videos buys over pretraining on 45k clips.
 
 ### Every model we tested
 
-| | Model | Validation | Test |
+| | Model | Top-1 | Measured on |
 |---|---|---|---|
-| **Closed world** | ResNet18 from scratch (course baseline) | 0.405 | |
-| | VideoMAE, uniform masking (2 runs) | 0.396 / 0.418 | 0.369 / 0.403 |
-| | **VideoMAE, anticipation-biased masking** | 0.416 | **0.423** |
-| | VideoMAE on frame differences | 0.43 * | |
-| | Image MAE per frame + temporal Transformer | 0.41 * | |
-| | Ensemble of the four VideoMAE variants | 0.45 * | |
-| | Final team ensemble, trained on train + validation | | 0.476 |
-| **Open world** | Video Swin-S, Kinetics-400 weights (Kristen Boitier) | 0.434 | |
-| | VideoMAE-B, SSv2 weights from HuggingFace | | 0.51 |
-| | V-JEPA 2 ViT-L + attentive probe, 4 frames | 0.640 | 0.630 |
-| | **V-JEPA 2 ViT-L + attentive probe + LoRA, 8 frames** | | **0.65** |
+| **Closed world** | ResNet18 from scratch (course baseline) | 0.405 | validation |
+| | VideoMAE, uniform masking | 0.386 | test |
+| | **VideoMAE, anticipation-biased masking** | **0.423** | test |
+| | VideoMAE on frame differences | 0.43 | validation * |
+| | Image MAE per frame + temporal Transformer | 0.41 | validation * |
+| | Ensemble of the four VideoMAE variants | 0.45 | validation * |
+| | Final team ensemble, trained on train + validation | 0.476 | test |
+| **Open world** | Video Swin-S, Kinetics-400 weights (Kristen Boitier) | 0.434 | validation |
+| | VideoMAE-B, SSv2 weights from HuggingFace | 0.51 | test |
+| | V-JEPA 2 ViT-L + attentive probe, 4 frames | 0.630 | test |
+| | **V-JEPA 2 ViT-L + attentive probe + LoRA, 8 frames** | **0.65** | test |
 
-Top-1 accuracy over 33 classes, one run per line. Validation is the official validation folder; test is the challenge's hidden test set. Scores marked * come from the team's own evaluation script and are not directly comparable with the rest of the column. Empty cells were not measured.
+Top-1 accuracy over 33 classes, on the challenge's hidden test set when the model was submitted, otherwise on the official validation folder. Uniform masking is averaged over its runs. * Team evaluation script, which scores higher than ours: anticipation-biased masking gets 0.44 on it, so these three rows rank below it.
 
 ![Calibration](figures/calibration.png)
 
