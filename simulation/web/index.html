@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Happens Next? Anticipation-biased masking</title>
+<style>
+  :root { --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb; --accent:#d9822b; --base:#4c78a8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #fafafa; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 28px;
+              background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+  label { display: block; font-weight: 600; font-size: 14px; }
+  label span { font-weight: 400; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { width: 100%; padding: 4px; font: inherit; }
+  .frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .frame canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .cap { font-size: 13px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 18px; max-width: 75ch; }
+  code { background: #f1f2f4; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Anticipation-biased masking, live</h1>
+  <p class="lead">During pretraining, VideoMAE hides most of the 14&times;14 patches of every frame and learns to
+    rebuild them. Move <b>b</b> to shift the hiding from the start of the clip to its end: with b&nbsp;&gt;&nbsp;0 the
+    model sees the beginning of the action and has to fill in how it ends.</p>
+
+  <div class="controls">
+    <div>
+      <label for="b">Anticipation bias b <span id="bv"></span></label>
+      <input id="b" type="range" min="0" max="18" step="1">
+    </div>
+    <div>
+      <label for="r0">Base ratio r<sub>0</sub> <span id="r0v"></span></label>
+      <input id="r0" type="range" min="0" max="4" step="1">
+    </div>
+    <div>
+      <label for="clip">Clip</label>
+      <select id="clip"></select>
+    </div>
+  </div>
+
+  <div class="frames" id="frames"></div>
+
+  <p class="note">Per-frame ratio: r<sub>t</sub> = r<sub>0</sub> + b&middot;(t/(T&minus;1) &minus; 1/2), clipped to [0, 0.99].
+    Negative b hides the past instead of the future. Every mask on this page was drawn by
+    <code>sample_token_mask</code> in <code>src/models/video_mae.py</code> and exported by
+    <code>simulation/make_animation.py</code>; the page only displays them. The pretraining runs used
+    r<sub>0</sub>&nbsp;=&nbsp;0.80, b&nbsp;=&nbsp;0 (V1) and r<sub>0</sub>&nbsp;=&nbsp;0.78, b&nbsp;=&nbsp;0.30 (V2).</p>
+</main>
+<script src="masks.js"></script>
+<script>
+const D = window.MASK_DATA;
+const G = D.grid, T = D.T;
+const bEl = document.getElementById("b"), r0El = document.getElementById("r0"), clipEl = document.getElementById("clip");
+bEl.max = D.biases.length - 1;
+r0El.max = D.bases.length - 1;
+bEl.value = D.biases.indexOf(0.3);
+r0El.value = D.bases.indexOf(0.78);
+D.clips.forEach((c, i) => clipEl.add(new Option(c.label, i)));
+
+const host = document.getElementById("frames");
+const cells = [];
+for (let t = 0; t < T; t++) {
+  const div = document.createElement("div");
+  div.className = "frame";
+  div.innerHTML = `<canvas width="224" height="224"></canvas><div class="bar"><div></div></div><div class="cap"></div>`;
+  host.appendChild(div);
+  cells.push({ canvas: div.querySelector("canvas"), bar: div.querySelector(".bar > div"), cap: div.querySelector(".cap") });
+}
+
+let images = [];
+function loadClip(i) {
+  images = D.clips[i].frames.map(src => { const im = new Image(); im.src = src; return im; });
+  Promise.all(images.map(im => im.decode())).then(draw);
+}
+
+function draw() {
+  const b = D.biases[+bEl.value], r0 = D.bases[+r0El.value];
+  document.getElementById("bv").textContent = "= " + b.toFixed(2);
+  document.getElementById("r0v").textContent = "= " + r0.toFixed(2);
+  const bits = D.masks[r0.toFixed(2) + "|" + b.toFixed(2)];
+  const s = 224 / G;
+  cells.forEach((c, t) => {
+    const ctx = c.canvas.getContext("2d");
+    ctx.drawImage(images[t], 0, 0, 224, 224);
+    let hidden = 0;
+    for (let k = 0; k < G * G; k++) {
+      if (bits[t * G * G + k] === "1") {
+        hidden++;
+        ctx.fillStyle = "rgba(38,42,52,0.9)";
+        ctx.fillRect((k % G) * s, Math.floor(k / G) * s, s, s);
+      }
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    for (let i = 1; i < G; i++) {
+      ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, 224); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(224, i * s); ctx.stroke();
+    }
+    const r = hidden / (G * G);
+    c.bar.style.width = (100 * r).toFixed(1) + "%";
+    c.bar.style.background = b > 0 ? "var(--accent)" : (b < 0 ? "#7a5ca8" : "var(--base)");
+    c.cap.textContent = `frame ${t + 1} · ${(100 * r).toFixed(0)}% hidden · ${G * G - hidden} patches visible`;
+  });
+}
+
+bEl.oninput = draw; r0El.oninput = draw;
+clipEl.onchange = () => loadClip(+clipEl.value);
+loadClip(0);
+</script>
+</body>
+</html>

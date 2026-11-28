@@ -1,0 +1,25 @@
+# @package _global_
+# VideoMAE ViT-B (86M) for 4-frame clips.
+# Used by both pretrain and finetune. The pretrain script ignores num_classes
+# and the finetune branch uses encoder_checkpoint to load the pretrained encoder.
+model:
+  name: video_mae
+  num_classes: ${num_classes}
+  pretrained: false
+  # encoder/decoder hyperparameters
+  num_frames: ${dataset.num_frames}
+  img_size: 224
+  patch_size: 16
+  embed_dim: 768
+  depth: 12
+  num_heads: 12
+  mlp_ratio: 4.0
+  drop_path: 0.0
+  decoder_dim: 384
+  decoder_depth: 4
+  decoder_heads: 6
+  norm_pix_loss: true
+  # finetune-only knobs
+  frame_diff: false
+  encoder_checkpoint: null  # set at finetune time
+  head_dropout: 0.0

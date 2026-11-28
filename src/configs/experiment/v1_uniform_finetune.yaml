@@ -1,0 +1,31 @@
+# @package _global_
+# V1 fine-tuning (uniform masking encoder).
+#   python train.py experiment=v1_uniform_finetune model.encoder_checkpoint=checkpoints/v1_uniform_pretrain.pt
+defaults:
+  - override /model: video_mae_b
+
+model:
+  drop_path: 0.2
+  head_dropout: 0.1
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 1.0e-4
+  weight_decay: 0.05
+  scheduler: cosine
+  warmup_epochs: 5
+  min_lr_factor: 0.01
+  epochs: 50
+  batch_size: 16
+  num_workers: 8
+  label_smoothing: 0.1
+  mixup_alpha: 0.8
+  aug_strength: medium
+  early_stop_patience: 8
+  early_stop_delta: 0.02
+
+wandb:
+  run_name: v1_uniform_finetune

@@ -1,0 +1,20 @@
+# Main Hydra config: composes model, data, train, and experiment bundle.
+# Run from `src/`:  python train.py experiment=resnet18_baseline
+defaults:
+  - model: cnn_baseline
+  - data: default
+  - train: default
+  - _self_
+  - experiment: resnet18_baseline  # experiments come last so they override everything above
+
+# Optional: where Hydra stores run outputs (checkpoints printed in train.py)
+hydra:
+  run:
+    dir: outputs/${now:%Y-%m-%d_%H-%M-%S}
+
+num_classes: 33
+
+wandb:
+  enabled: false  # set to true to log runs to Weights & Biases
+  project: what-happens-next
+  run_name: null  # auto-generated if null

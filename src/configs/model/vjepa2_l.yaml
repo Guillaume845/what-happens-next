@@ -1,0 +1,14 @@
+# @package _global_
+# V-JEPA 2 ViT-Large (326M params) from Meta, SOTA SSL video encoder.
+# Pretrained checkpoint: facebook/vjepa2-vitl-fpc64-256.
+# Native res 256x256, native frames 64 (tubelet_size=2, 4 frames yields 2 temporal tokens).
+model:
+  name: vjepa2
+  num_classes: ${num_classes}
+  pretrained: true  # always true for V-JEPA 2 (drives ImageNet normalization)
+  hf_model_id: facebook/vjepa2-vitl-fpc64-256
+  img_size: 256
+  num_frames: ${dataset.num_frames}
+  freeze_backbone: false  # full fine-tune by default, flip to true for attentive probe only
+  head_dropout: 0.1
+  attn_heads: 8

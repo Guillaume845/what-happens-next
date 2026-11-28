@@ -1,0 +1,22 @@
+[
+  {
+    "label": "Pulling something from left to right",
+    "folder": "video_69101",
+    "class_dir": "018_Pulling_something_from_left_to_right"
+  },
+  {
+    "label": "Pouring something into something",
+    "folder": "video_57433",
+    "class_dir": "012_Pouring_something_into_something"
+  },
+  {
+    "label": "Picking something up",
+    "folder": "video_188937",
+    "class_dir": "011_Picking_something_up"
+  },
+  {
+    "label": "Turning something upside down",
+    "folder": "video_173550",
+    "class_dir": "030_Turning_something_upside_down"
+  }
+]

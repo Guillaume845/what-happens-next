@@ -1,0 +1,10 @@
+[project]
+name = "what-happens-next"
+version = "1.0.0"
+description = "Action anticipation from four frames with a from-scratch VideoMAE and anticipation-biased masking."
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Guillaume Henrotte" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

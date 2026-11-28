@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+checkpoints/
+src/checkpoints/
+src/outputs/
+outputs/
+submissions/
+wandb/
+*.pt
+*.zip
+.ipynb_checkpoints/

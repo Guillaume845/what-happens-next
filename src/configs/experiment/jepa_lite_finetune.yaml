@@ -1,0 +1,28 @@
+# @package _global_
+# JEPA-lite fine-tuning: pretrained ResNet18 + LSTM head.
+#   python train.py experiment=jepa_lite_finetune model.encoder_checkpoint=checkpoints/jepa_lite_pretrain.pt
+defaults:
+  - override /model: video_jepa
+
+model:
+  mode: finetune
+  freeze_encoder: false
+  encoder_checkpoint: null   # MUST be overridden on the command line
+
+dataset:
+  num_frames: 16
+
+training:
+  optimizer: adamw
+  lr: 1.0e-3
+  weight_decay: 5.0e-4
+  scheduler: cosine
+  warmup_epochs: 2
+  epochs: 30
+  batch_size: 32
+  label_smoothing: 0.0
+  mixup_alpha: 0.0
+  aug_strength: basic
+
+wandb:
+  run_name: jepa_lite_finetune

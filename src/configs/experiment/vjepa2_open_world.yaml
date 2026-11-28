@@ -1,0 +1,27 @@
+# @package _global_
+# Open world: V-JEPA 2 ViT-L (facebook/vjepa2-vitl-fpc64-256) fine-tuned end to end
+# with an attentive probe. Fits batch 6 at 4 frames x 256 px on a 24 GB GPU.
+defaults:
+  - override /model: vjepa2_l
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 5.0e-5            # full FT of a 326M pretrained model: keep lr modest
+  weight_decay: 0.05
+  scheduler: cosine
+  warmup_epochs: 2
+  min_lr_factor: 0.01
+  epochs: 15
+  batch_size: 6         # 4 frames @ 256 + ViT-L on A5000 24GB: 6 fits, 8 might OOM
+  num_workers: 8
+  label_smoothing: 0.1
+  mixup_alpha: 0.3      # lighter mixup, pretrained model needs less regularization
+  aug_strength: medium
+  early_stop_patience: 4
+  early_stop_delta: 0.02
+
+wandb:
+  run_name: vjepa2_open_world

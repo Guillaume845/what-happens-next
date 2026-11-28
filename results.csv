@@ -1,0 +1,6 @@
+label,kind,world,holdout_top1,val_dir_top1,kaggle_top1,note
+V1 uniform masking (run A),uniform,closed,0.55,0.3964,0.369,first fine-tune of the V1 encoder (hold-out value approximate)
+V1 uniform masking (run B),uniform,closed,0.6051,0.4179,0.4029,same recipe relaunched; stopped at epoch 36 of 50
+V2 anticipation masking,anticipation,closed,0.6216,0.4156,0.4229,same fine-tuning recipe as V1; only the pretraining mask changes
+Ensemble of the three above + 5-crop TTA,ensemble,closed,,,0.3772,uniform softmax average
+V-JEPA 2 ViT-L + attentive probe + 5-crop TTA,open,open,,0.6402,0.63,pretrained by Meta on internet video

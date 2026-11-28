@@ -1,0 +1,24 @@
+# @package _global_
+# JEPA-lite pretraining (closed world): ResNet18 frame encoder, EMA target, latent prediction.
+defaults:
+  - override /model: video_jepa
+
+model:
+  mode: pretrain
+  num_target: 4
+
+dataset:
+  num_frames: 12
+
+training:
+  optimizer: adamw
+  lr: 5.0e-4
+  weight_decay: 5.0e-2
+  scheduler: cosine
+  warmup_epochs: 2
+  epochs: 30
+  batch_size: 32
+  aug_strength: basic
+
+wandb:
+  run_name: jepa_lite_pretrain

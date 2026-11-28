@@ -1,0 +1,30 @@
+# @package _global_
+# V3 pretraining: the encoder sees [F1, F2-F1, F3-F2, F4-F3] instead of raw frames.
+defaults:
+  - override /model: video_mae_b
+
+model:
+  frame_diff: true
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 1.5e-4
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  scheduler: cosine
+  warmup_epochs: 20
+  min_lr_factor: 0.01
+  epochs: 400
+  batch_size: 64
+  num_workers: 8
+  amp: true
+  aug_strength: basic
+  mask_ratio: 0.80
+  anticipation_bias: 0.0
+
+wandb:
+  run_name: v3_framediff_pretrain

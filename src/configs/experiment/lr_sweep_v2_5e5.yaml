@@ -1,0 +1,30 @@
+# @package _global_
+# Fine-tuning learning-rate sweep, variant V2, lr = 5e-5.
+#   python train.py experiment=lr_sweep_v2_5e5 model.encoder_checkpoint=checkpoints/v2_anticipation_pretrain.pt
+defaults:
+  - override /model: video_mae_b
+
+model:
+  drop_path: 0.2
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 5.0e-5
+  weight_decay: 0.05
+  scheduler: cosine
+  warmup_epochs: 5
+  min_lr_factor: 0.01
+  epochs: 50
+  batch_size: 16
+  num_workers: 4
+  label_smoothing: 0.1
+  mixup_alpha: 0.8
+  aug_strength: medium
+  early_stop_patience: 5
+  early_stop_delta: 0.05
+
+wandb:
+  run_name: lr_sweep_v2_5e5

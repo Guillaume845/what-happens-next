@@ -1,0 +1,29 @@
+# @package _global_
+# V2 pretraining: anticipation-biased masking.
+# Per-frame ratio r_t = r_0 + b (t/(T-1) - 1/2) with r_0 = 0.78, b = 0.30,
+# so frame 0 is 63% masked and frame 3 is 93% masked.
+defaults:
+  - override /model: video_mae_b
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 1.5e-4
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  scheduler: cosine
+  warmup_epochs: 20
+  min_lr_factor: 0.01
+  epochs: 400
+  batch_size: 64
+  num_workers: 8
+  amp: true
+  aug_strength: basic
+  mask_ratio: 0.78         # base ratio; per-frame ratios = 0.78 ± 0.15
+  anticipation_bias: 0.30  # frame 0 -> 0.63, frame 3 -> 0.93
+
+wandb:
+  run_name: v2_anticipation_pretrain

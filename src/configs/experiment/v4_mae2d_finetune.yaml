@@ -1,0 +1,27 @@
+# @package _global_
+# V4 fine-tuning: per-frame ViT-B from the MAE-2D pretraining + a small temporal Transformer.
+#   python train.py experiment=v4_mae2d_finetune model.encoder_checkpoint=checkpoints/v4_mae2d_pretrain.pt
+defaults:
+  - override /model: mae_2d_b
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 5.0e-4
+  weight_decay: 0.05
+  scheduler: cosine
+  warmup_epochs: 5
+  min_lr_factor: 0.01
+  epochs: 50
+  batch_size: 16
+  num_workers: 4
+  label_smoothing: 0.1
+  mixup_alpha: 0.8
+  aug_strength: medium
+  early_stop_patience: 5
+  early_stop_delta: 0.05
+
+wandb:
+  run_name: v4_mae2d_finetune

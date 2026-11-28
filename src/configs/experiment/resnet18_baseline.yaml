@@ -1,0 +1,11 @@
+# @package _global_
+# ResNet18 trained from scratch, frame features averaged over time.
+# The reference baseline of the challenge (closed world).
+defaults:
+  - override /model: cnn_baseline
+
+model:
+  pretrained: false
+
+wandb:
+  run_name: resnet18_baseline

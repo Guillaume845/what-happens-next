@@ -1,0 +1,341 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{microtype}
+\usepackage{titlesec}
+
+\titleformat{\section}{\large\bfseries}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\hypersetup{colorlinks=true,linkcolor=black!70!blue,urlcolor=blue!60!black,citecolor=black!70!blue}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\softmax}{\operatorname{softmax}}
+\newcommand{\LN}{\operatorname{LN}}
+\newcommand{\MSA}{\operatorname{MSA}}
+\newcommand{\MLP}{\operatorname{MLP}}
+\newcommand{\sg}{\operatorname{sg}}
+\newcommand{\Concat}{\operatorname{Concat}}
+
+\title{\textbf{What Happens Next?}\\[0.3em]
+\large Action anticipation from four frames with self-supervised video pretraining}
+\author{Guillaume Henrotte\\
+\small Team: Guillaume Henrotte and Kristen Boitier\\
+\small Deep Learning for Computer Vision (P.~Vanier), \'Ecole polytechnique}
+\date{May 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The \emph{What Happens Next?} challenge asks for the class of an action given only
+its first four frames (33 classes, about 45k training clips from a curated subset of
+Something-Something v2). In the closed-world track, where no external weights are
+allowed, I implemented VideoMAE from scratch, adapted it to four-frame clips and
+introduced \emph{anticipation-biased tube masking}, a masking schedule that hides
+the end of the clip more than its beginning, so that the self-supervised pretext
+becomes predicting the future from the past. It gave the best closed-world model
+(0.423 Kaggle top-1), more than 3 points above uniform masking. In the open-world
+track, V-JEPA~2 ViT-L with an attentive probe reaches 0.63. This report describes
+both models layer by layer, the variants studied, and the ablations (learning-rate
+sweep, softmax ensembles, test-time augmentation).
+\end{abstract}
+
+\section{Problem setting}
+
+\subsection{Task}
+A clip is $x \in \R^{T\times C\times H\times W}$ with $T=4$ RGB frames, the temporal
+prefix of an action. The goal is the label $y\in\{0,\dots,32\}$; the metric is top-1
+accuracy. Because the action is not finished in the observed frames, the model has to
+extrapolate the motion. The training set has 45{,}132 clips and the validation set
+6{,}746.
+
+\subsection{Two tracks}
+\begin{itemize}[leftmargin=*,topsep=2pt,itemsep=1pt]
+  \item \textbf{Track A, closed world.} No external data and no pretrained weights.
+  Self-supervised pretraining is allowed on the challenge training set only.
+  \item \textbf{Track B, open world.} Any public pretrained model is allowed.
+\end{itemize}
+
+\subsection{Data and augmentation}
+Every clip has exactly four frames, so all pipelines use \texttt{num\_frames=4}, and
+labels come from the official CSV files. Augmentations are frame-wise
+(RandomResizedCrop, ColorJitter, normalization) with \emph{no horizontal flip}, which
+would swap direction-sensitive classes such as ``pushing something from left to
+right'' and ``from right to left''.
+
+\section{Track A: VideoMAE for four-frame clips}\label{sec:videomae}
+
+\subsection{Overview}
+VideoMAE~\cite{tong2022videomae} is a masked autoencoder for video: the clip is cut into
+spatio-temporal tubes, a large share of them is hidden, a Transformer encoder sees only
+the visible ones, and a light decoder rebuilds the hidden pixels. The pretrained
+encoder is then fine-tuned with a classification head. The modules below follow
+\texttt{src/models/video\_mae.py}.
+
+\subsection{3D patch embedding}
+\texttt{PatchEmbed3D} turns $x\in\R^{B\times T\times C\times H\times W}$ into tokens with
+a $1\times P\times P$ tubelet, $P=16$: one patch per frame at each spatial position,
+instead of the standard $2\times16\times16$ tubelet, which assumes long and redundant
+clips. Time is folded into the batch and a shared 2D convolution is applied:
+\begin{align}
+\tilde x &= \mathrm{reshape}(x) \in \R^{(BT)\times C\times H\times W},\\
+z &= \mathrm{Conv2d}_{C\to D,\,\mathrm{kernel}=P,\,\mathrm{stride}=P}(\tilde x)\in \R^{(BT)\times D\times H_p\times W_p},
+\end{align}
+with $H_p=H/P$, $W_p=W/P$ and $D=768$ (ViT-B). Tokens are flattened frame-major, token
+$i=t\,H_pW_p+s$ for frame $t$ and spatial position $s$. At $224\times224$ this gives
+$N = 4\cdot14\cdot14 = 784$ tokens.
+
+\subsection{Factorized sin-cos position embedding}
+For each coordinate $u\in\{x,y\}$ we use the sin-cos code of~\cite{he2022mae},
+\begin{equation}
+\mathrm{PE}^{(u)}_{p,2k}=\sin\!\Big(\frac{p}{10000^{2k/(D/2)}}\Big),\qquad
+\mathrm{PE}^{(u)}_{p,2k+1}=\cos\!\Big(\frac{p}{10000^{2k/(D/2)}}\Big),
+\end{equation}
+and $\mathrm{PE}^{2D}_{(y,x)}=\Concat(\mathrm{PE}^{(y)}_y,\mathrm{PE}^{(x)}_x)$. A 1D code
+$\mathrm{PE}^{1D}_t$ is built the same way for time, and token $(t,s)$ receives
+$\mathrm{PE}_{(t,s)}=\mathrm{PE}^{1D}_t+\mathrm{PE}^{2D}_s$. These embeddings are fixed
+buffers, not learned.
+
+\subsection{Transformer block}
+Every block (encoder and decoder) is pre-norm:
+\begin{align}
+z' &= z + \mathrm{DropPath}\big(\MSA(\LN(z))\big),\qquad
+z'' = z' + \mathrm{DropPath}\big(\MLP(\LN(z'))\big),
+\end{align}
+with multi-head self-attention ($H$ heads, $d_h=D/H$)
+\begin{equation}
+A_h = \softmax\!\Big(\frac{Q_hK_h^\top}{\sqrt{d_h}}\Big)V_h,\qquad
+\MSA(z) = \Concat(A_1,\dots,A_H)\,W^O,
+\end{equation}
+and $\MLP(z)=W_2\,\mathrm{GELU}(W_1z)$ with expansion ratio 4. Stochastic depth
+($p=0.2$) is used during fine-tuning. The encoder stacks $L_e=12$ blocks ($D=768$,
+$H=12$, about 86M parameters) followed by a LayerNorm.
+
+\subsection{Masking}\label{sec:mask}
+A boolean mask $m\in\{0,1\}^{B\times N}$ is drawn ($m_i=1$: hidden from the encoder).
+\texttt{sample\_token\_mask} works frame by frame:
+\begin{enumerate}[leftmargin=*,topsep=2pt,itemsep=1pt]
+  \item for each frame $t\in\{0,\dots,T-1\}$, compute the local ratio
+  \begin{equation}\label{eq:antic-bias}
+  r_t=\mathrm{clip}_{[0,\,0.99]}\Big(r_0+b\,\big(\tfrac{t}{T-1}-\tfrac12\big)\Big),
+  \end{equation}
+  where $r_0$ is the base ratio and $b$ the \textbf{anticipation bias};
+  \item for each sample, draw scores $s\sim\mathcal U[0,1]^{H_pW_p}$, sort them and hide
+  the first $\mathrm{round}(r_t H_pW_p)$ patches;
+  \item concatenate the per-frame masks into a $B\times N$ mask.
+\end{enumerate}
+With $b=0$ masking is uniform in time (V1, $r_0=0.80$). With $r_0=0.78$ and $b=0.30$
+(V2), frame 0 is 63\% hidden and frame 3 is 93\% hidden. Every sample hides the same
+number of patches per frame, so the visible tokens fit in a dense tensor.
+
+\paragraph{Why V2.} The standard pretext asks the model to rebuild a hidden patch from
+its context. By masking late frames more, the pretext becomes \emph{predict the future
+from the past}, which is what the downstream task requires. Since the mean ratio is
+unchanged, V1 and V2 hide the same amount of the clip overall.
+
+\subsection{Encoder forward on visible tokens}
+Only visible tokens are encoded: with $\text{keep}=\lnot m$ and
+$\mathrm{idx}=\mathrm{nonzero}(\text{keep})\in\R^{B\times N_{\mathrm{vis}}}$, a
+\texttt{gather} keeps $N_{\mathrm{vis}}\approx(1-r_0)N\approx157$ tokens, which go
+through the 12 blocks and the final LayerNorm.
+
+\paragraph{V3, frame differences.} With \texttt{frame\_diff=True} the input is replaced
+before the patch embedding by
+$\tilde x_0 = x_0$ and $\tilde x_t = x_t - x_{t-1}$ for $t\geq1$, which makes the motion
+explicit (a cheap proxy for optical flow, in the spirit of TSM).
+
+\subsection{Decoder and loss}
+Encoded tokens are projected to the decoder width $D_d=384$. The full sequence starts as
+a learned \texttt{mask\_token} repeated $N$ times, and the visible positions are filled
+by \texttt{scatter}. A decoder position embedding is added, then $L_d=4$ blocks
+($D_d=384$, 6 heads), a LayerNorm and a linear layer predict the
+$16\cdot16\cdot3=768$ pixel values of every patch. Targets are normalized per patch,
+\begin{equation}
+\tilde y_{b,i,k}=\frac{y_{b,i,k}-\mu_{b,i}}{\sigma_{b,i}+10^{-6}},
+\end{equation}
+and the loss is the MSE restricted to hidden tokens,
+\begin{equation}\label{eq:loss-mae}
+\mathcal L_{\mathrm{MAE}}=\frac{\sum_{b,i}m_{b,i}\,\frac1{768}\sum_k(\hat y_{b,i,k}-\tilde y_{b,i,k})^2}{\sum_{b,i}m_{b,i}}.
+\end{equation}
+Normalizing the targets keeps flat patches (walls, table tops) from dominating the loss.
+
+\subsection{Pretraining loop}
+\begin{algorithm}[H]
+\caption{One VideoMAE pretraining step}
+\begin{algorithmic}[1]
+\STATE Draw a mini-batch $x\in\R^{B\times T\times C\times H\times W}$.
+\STATE $m\gets$ \texttt{sample\_token\_mask}$(B,T,H_pW_p,r_0,b)$.
+\STATE $z\gets$ \texttt{PatchEmbed3D}$(x)+\mathrm{PE}$; \quad $z_{\mathrm{vis}}\gets\mathrm{gather}(z,\lnot m)$.
+\STATE $h\gets\LN(\texttt{Blocks}_{12}(z_{\mathrm{vis}}))$; \quad $h'\gets W_{\mathrm{enc\to dec}}h$.
+\STATE full $\gets$ \texttt{mask\_token}, scatter $h'$ at visible positions, add decoder PE.
+\STATE $\hat y\gets W_{\mathrm{pred}}(\LN(\texttt{Blocks}_4(\mathrm{full})))$.
+\STATE $\mathcal L\gets$ masked MSE~\eqref{eq:loss-mae}; AdamW $\beta=(0.9,0.95)$, weight decay 0.05, gradient clipping 1, mixed precision.
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Shared hyperparameters.} 400 epochs, batch 64, learning rate
+$1.5\cdot10^{-4}$, cosine schedule with 20 warmup epochs. The four encoders converge to
+reconstruction losses between 0.21 and 0.29.
+
+\subsection{Four variants}
+\begin{enumerate}[leftmargin=*,topsep=2pt,itemsep=1pt]
+  \item \textbf{V1, uniform masking}: $b=0$, $r=0.80$. Baseline.
+  \item \textbf{V2, anticipation-biased masking}: $r_0=0.78$, $b=0.30$ (Eq.~\ref{eq:antic-bias}).
+  \item \textbf{V3, frame differences}: input $[F_1,F_2-F_1,F_3-F_2,F_4-F_3]$.
+  \item \textbf{V4, temporal MAE-2D} (\texttt{mae\_2d\_temporal.py}): an image MAE applied to each
+  frame, followed at fine-tuning time by a small temporal Transformer (4 blocks) over
+  the $T$ frame embeddings. It separates the spatial and temporal roles explicitly.
+\end{enumerate}
+
+\subsection{Classification head}
+For fine-tuning the decoder is dropped and the encoder sees all $N=784$ tokens:
+\begin{equation}
+H=\texttt{Blocks}_{12}\big(\texttt{PatchEmbed3D}(x)+\mathrm{PE}\big),\quad
+\bar h=\frac1N\sum_{i=1}^N H_{:,i,:},\quad
+\hat p=\softmax\big(W_{\mathrm{cls}}\LN(\bar h)+b_{\mathrm{cls}}\big).
+\end{equation}
+The loss is cross-entropy with label smoothing $\varepsilon=0.1$ and mixup with
+$\alpha=0.8$: $\lambda\sim\mathrm{Beta}(\alpha,\alpha)$,
+$\tilde x=\lambda x_a+(1-\lambda)x_b$, $\tilde y=\lambda y_a+(1-\lambda)y_b$. Such a strong
+mixup is deliberate: it regularizes a ViT-B trained on only 45k clips.
+
+\subsection{Learning-rate sweep}
+The first submission of V1 scored 0.369. To check whether the fine-tuning learning
+rate was holding the variants back, I swept
+$\text{lr}\in\{5\cdot10^{-5},10^{-4},2\cdot10^{-4}\}$ for each of the four encoders
+(12 runs). $10^{-4}$ with cosine decay and 5 warmup epochs was the sweet spot:
+\begin{equation}
+\eta_e=\begin{cases}
+\eta_{\max}\,e/e_w & e\leq e_w,\\[0.3em]
+\eta_{\min}+\tfrac12(\eta_{\max}-\eta_{\min})\Big(1+\cos\frac{\pi(e-e_w)}{E-e_w}\Big) & e>e_w,
+\end{cases}
+\end{equation}
+with $\eta_{\min}=\eta_{\max}/100$, $e_w=5$, $E=50$.
+
+\section{Track B: V-JEPA and prediction in latent space}\label{sec:vjepa}
+
+\subsection{JEPA in a nutshell}
+JEPA~\cite{lecun2022jepa} does not rebuild pixels; it predicts representations. An
+online encoder $f_\theta$ sees a context view $x_c$, a target encoder $f_{\bar\theta}$
+(an EMA copy of $f_\theta$) sees the target view $x_t$ without gradient, and a predictor
+$g_\phi$ predicts the target representation from the context and the target positions
+$\pi_t$:
+\begin{equation}\label{eq:loss-jepa}
+\mathcal L_{\mathrm{JEPA}}=\mathrm{SmoothL1}\Big(g_\phi\big(f_\theta(x_c),\pi_t\big),\ \sg\big[f_{\bar\theta}(x_t)\big]\Big),
+\qquad \bar\theta\leftarrow m\,\bar\theta+(1-m)\,\theta,\ m=0.996.
+\end{equation}
+The EMA and the stop-gradient prevent the trivial collapse to constant features, as in
+BYOL~\cite{grill2020byol}.
+
+\subsection{JEPA-lite (closed world)}
+I first wrote a small JEPA from scratch (\texttt{src/models/video\_jepa.py}) to stay
+within Track A: a randomly initialized ResNet18 frame encoder, a random split of the
+frame indices into context and target, and a 2-layer Transformer predictor (8 heads,
+$D=512$) that receives the context features plus learned position embeddings and a
+\texttt{mask\_token} at each target position. The variance of the target features is
+logged at every step to detect a collapse. For fine-tuning, an LSTM over the frame
+features and a linear head are added. This model was not taken to a submission.
+
+\subsection{V-JEPA 2 (Track B)}
+Track B uses V-JEPA~2 ViT-L~\cite{vjepa2} (\texttt{facebook/vjepa2-vitl-fpc64-256}),
+pretrained by Meta on a large corpus of internet video. With $256\times256$ inputs,
+patch 16 and tubelet 2, four frames give $2\cdot256=512$ tokens of dimension
+$D_b=1024$ (24 blocks, 326M parameters).
+
+\paragraph{Attentive probe.} A single learned query $q\in\R^{1\times1\times D_b}$ attends
+over the backbone tokens $H_b$:
+\begin{equation}
+a=\mathrm{MHA}\big(\LN(q),\LN(H_b),\LN(H_b)\big),\qquad a'=a+\MLP(\LN(a)),\qquad \hat y=W_{\mathrm{cls}}a'.
+\end{equation}
+The query learns which space-time tokens matter for each decision, which is more
+expressive than mean pooling.
+
+\paragraph{Fine-tuning.} End-to-end, learning rate $5\cdot10^{-5}$, 15 epochs, batch 6
+(the limit of a 24~GB GPU at $256\times256$), label smoothing 0.1, mixup $\alpha=0.3$
+(lighter than in Track A since the model is already well trained), early stopping on
+validation loss with patience 4, AdamW with weight decay 0.05.
+
+\subsection{Test-time augmentation}
+At inference the softmax is averaged over five spatial views (four corners and the
+center), without horizontal flip:
+$\hat p^{\mathrm{TTA}}(y\mid x)=\frac15\sum_{v=1}^5\softmax(f_\theta(\mathrm{crop}_v(x)))$.
+It helps V-JEPA~2 by about one point but hurts the from-scratch VideoMAE models, so it is
+only used in Track B.
+
+\subsection{Softmax ensembles}
+For models $f_k$ with weights $w_k$,
+$\hat y=\arg\max_c\sum_k w_k\softmax(f_k(x))_c$. In Track A, a uniform ensemble of the
+three converged VideoMAE models (both V1 runs and V2) scored 0.377, below the best
+member. The members share the backbone, the data and the fine-tuning recipe, so their
+errors are strongly correlated, and the weakest one pulls the average down.
+
+\section{Results}
+
+\begin{table}[h]
+\centering\small
+\caption{Kaggle submissions (top-1 accuracy). One run per configuration.}
+\label{tab:results}
+\begin{tabular}{llccc}
+\toprule
+\textbf{Track} & \textbf{Model} & \textbf{hold-out} & \textbf{val\_dir} & \textbf{Kaggle} \\
+\midrule
+A & VideoMAE V1, uniform masking (run A) & $\sim$0.55 & 0.3964 & 0.369 \\
+A & VideoMAE V1, uniform masking (run B, epoch 36 of 50) & 0.6051 & 0.4179 & 0.4029 \\
+A & \textbf{VideoMAE V2, anticipation-biased masking} & 0.6216 & 0.4156 & \textbf{0.4229} \\
+A & Ensemble of the three + 5-crop TTA & & & 0.3772 \\
+\midrule
+B & \textbf{V-JEPA~2 ViT-L + attentive probe + 5-crop TTA} & & 0.6402 & \textbf{0.63} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}[leftmargin=*,topsep=2pt,itemsep=2pt]
+  \item \textbf{Anticipation-biased masking gives the best closed-world model}, more
+  than 3 points of Kaggle top-1 above uniform masking. The size of the gain depends on
+  the reference run: the two V1 runs share the same recipe but differ by 3.4 points,
+  so V2 is 5.3 points above the first and 2.0 above the second. With one run per
+  configuration, run-to-run variation on this dataset is of the same order as the
+  effects being measured.
+  \item \textbf{The internal hold-out is misleading.} It overestimates accuracy by about
+  20 points (0.62 against 0.42 on Kaggle); the official validation folder stayed within
+  3 points of the leaderboard and was the only reliable local signal.
+  \item \textbf{Track A to Track B: +21 points.} This measures what an encoder pretrained
+  on millions of videos brings compared with self-supervised pretraining on 45k clips.
+  \item \textbf{The ensemble regresses}: diversity of pretext (V1 and V2) is not enough to
+  decorrelate errors after identical fine-tuning.
+\end{itemize}
+
+\section{Conclusion}
+I compared two families of self-supervised video pretraining on the same anticipation
+problem: VideoMAE (generative, pixel reconstruction) in the closed world and V-JEPA
+(predictive, latent space) in the open world. The main contribution on the closed-world
+side is anticipation-biased masking: by skewing the masking ratio in time
+(Eq.~\ref{eq:antic-bias}), the pretext becomes predicting the future from the past,
+which is aligned with the downstream task, and it gave the best closed-world score
+(0.423). On the open-world side, an attentive probe on a pretrained V-JEPA~2 ViT-L,
+fine-tuned with a low learning rate, light mixup and 5-crop TTA, reaches 0.63. A more
+careful protocol would add several seeds per configuration and a sweep over $b$,
+including negative values as a control.
+
+\begin{thebibliography}{9}
+\bibitem{tong2022videomae} Z.~Tong, Y.~Song, J.~Wang, L.~Wang. \emph{VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training.} NeurIPS 2022.
+\bibitem{he2022mae} K.~He, X.~Chen, S.~Xie, Y.~Li, P.~Doll\'ar, R.~Girshick. \emph{Masked Autoencoders Are Scalable Vision Learners.} CVPR 2022.
+\bibitem{lecun2022jepa} Y.~LeCun. \emph{A Path Towards Autonomous Machine Intelligence.} OpenReview, 2022.
+\bibitem{vjepa2} M.~Assran \emph{et al.} \emph{V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning.} 2025.
+\bibitem{ssv2} R.~Goyal \emph{et al.} \emph{The ``something something'' video database for learning and evaluating visual common sense.} ICCV 2017.
+\bibitem{grill2020byol} J.-B.~Grill \emph{et al.} \emph{Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning.} NeurIPS 2020.
+\end{thebibliography}
+
+\end{document}

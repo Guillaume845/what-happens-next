@@ -1,0 +1,26 @@
+# @package _global_
+# V4 pretraining: image MAE applied frame by frame (spatial masking only).
+defaults:
+  - override /model: mae_2d_b
+
+dataset:
+  num_frames: 4
+
+training:
+  optimizer: adamw
+  lr: 1.5e-4
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  scheduler: cosine
+  warmup_epochs: 20
+  min_lr_factor: 0.01
+  epochs: 400
+  batch_size: 64           # total = 64*4 = 256 frame samples per step
+  num_workers: 8
+  amp: true
+  aug_strength: basic
+  mask_ratio: 0.75         # standard MAE 2D ratio
+
+wandb:
+  run_name: v4_mae2d_pretrain

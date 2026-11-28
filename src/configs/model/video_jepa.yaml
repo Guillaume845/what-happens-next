@@ -1,0 +1,16 @@
+# @package _global_
+# V-JEPA-lite. `mode=pretrain` -> SSL on train set. `mode=finetune` -> classifier.
+model:
+  name: video_jepa
+  pretrained: false
+  num_classes: ${num_classes}
+  mode: finetune                 # one of: pretrain, finetune
+  embed_dim: 512
+  max_frames: 32
+  predictor_layers: 2
+  predictor_heads: 8
+  ema_momentum: 0.996
+  num_target: 4                  # frames hidden from the online encoder during pretrain
+  encoder_checkpoint: null       # set at finetune time to load pretrained encoder
+  lstm_hidden_size: 512
+  freeze_encoder: false
