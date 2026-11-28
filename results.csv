@@ -1,6 +1,15 @@
-label,kind,world,holdout_top1,val_dir_top1,kaggle_top1,note
-V1 uniform masking (run A),uniform,closed,0.55,0.3964,0.369,first fine-tune of the V1 encoder (hold-out value approximate)
-V1 uniform masking (run B),uniform,closed,0.6051,0.4179,0.4029,same recipe relaunched; stopped at epoch 36 of 50
-V2 anticipation masking,anticipation,closed,0.6216,0.4156,0.4229,same fine-tuning recipe as V1; only the pretraining mask changes
-Ensemble of the three above + 5-crop TTA,ensemble,closed,,,0.3772,uniform softmax average
-V-JEPA 2 ViT-L + attentive probe + 5-crop TTA,open,open,,0.6402,0.63,pretrained by Meta on internet video
+group,label,world,frames,lr,holdout_top1,val_dir_top1,kaggle_top1,note
+baseline,ResNet18 from scratch + temporal pooling,closed,4,,,0.4047,,10 epochs; course baseline
+lr_sweep,V1 uniform masking lr=5e-4,closed,4,5e-4,,0.1352,,fine-tuning diverged
+lr_sweep,V2 anticipation masking lr=5e-4,closed,4,5e-4,,0.1468,,fine-tuning diverged
+lr_sweep,V3 frame differences lr=5e-4,closed,4,5e-4,,0.1355,,fine-tuning diverged
+lr_sweep,V4 MAE-2D + temporal Transformer lr=5e-4,closed,4,5e-4,,0.1706,,fine-tuning diverged
+main,V1 uniform masking (run A),closed,4,1e-4,0.55,0.3964,0.369,hold-out value approximate
+main,V1 uniform masking (run B),closed,4,1e-4,0.6051,0.4179,0.4029,same recipe relaunched; stopped at epoch 36 of 50
+main,V2 anticipation masking,closed,4,1e-4,0.6216,0.4156,0.4229,same fine-tuning recipe as V1; only the pretraining mask changes
+ensemble,Ensemble V1 (A) + V1 (B) + V2 + 5-crop TTA,closed,4,,,,0.3772,uniform softmax average
+open,V-JEPA 2 ViT-L + attentive probe + 5-crop TTA,open,4,5e-5,,0.6402,0.63,full fine-tuning
+open,V-JEPA 2 ViT-L + attentive probe,open,8,3.5e-5,,,0.63,team summary table
+open,V-JEPA 2 ViT-L + attentive probe + LoRA r=16,open,8,,,,0.65,team summary table; 1.5M trainable parameters
+open,VideoMAE-B pretrained on SSv2 (HuggingFace),open,16,5e-5,,,0.51,team summary table
+team,Final team submission (ensemble trained on train+val),closed,,,,,0.4758,public leaderboard; 0.4809 on the private leaderboard

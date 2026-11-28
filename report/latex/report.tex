@@ -14,6 +14,15 @@
 \usepackage{algorithmic}
 \usepackage{microtype}
 \usepackage{titlesec}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\definecolor{cuni}{HTML}{8AA4C8}
+\definecolor{cunib}{HTML}{5F7FAE}
+\definecolor{cant}{HTML}{D9822B}
+\definecolor{copen}{HTML}{54A24B}
+\definecolor{cgrey}{HTML}{9CA3AF}
 
 \titleformat{\section}{\large\bfseries}{\thesection}{0.7em}{}
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
@@ -45,11 +54,14 @@ Something-Something v2). In the closed-world track, where no external weights ar
 allowed, I implemented VideoMAE from scratch, adapted it to four-frame clips and
 introduced \emph{anticipation-biased tube masking}, a masking schedule that hides
 the end of the clip more than its beginning, so that the self-supervised pretext
-becomes predicting the future from the past. It gave the best closed-world model
+becomes predicting the future from the past. It gave our best single closed-world model
 (0.423 Kaggle top-1), more than 3 points above uniform masking. In the open-world
-track, V-JEPA~2 ViT-L with an attentive probe reaches 0.63. This report describes
-both models layer by layer, the variants studied, and the ablations (learning-rate
-sweep, softmax ensembles, test-time augmentation).
+track, V-JEPA~2 ViT-L with an attentive probe reaches 0.63, and 0.65 with eight
+frames and LoRA. This report describes both models layer by layer, then every
+experiment we ran: a ResNet18 baseline, four pretraining variants, a learning-rate sweep,
+softmax ensembles, test-time augmentation, an imported VideoMAE and LoRA in the open world,
+a study of how local metrics track the leaderboard, and the other directions explored by
+the team (Video Swin, auxiliary losses targeting the main confusions).
 \end{abstract}
 
 \section{Problem setting}
@@ -73,7 +85,15 @@ Every clip has exactly four frames, so all pipelines use \texttt{num\_frames=4},
 labels come from the official CSV files. Augmentations are frame-wise
 (RandomResizedCrop, ColorJitter, normalization) with \emph{no horizontal flip}, which
 would swap direction-sensitive classes such as ``pushing something from left to
-right'' and ``from right to left''.
+right'' and ``from right to left''. A later version re-enabled the flip and swapped the
+labels of the two mirrored classes at the same time, which turns the flip into a valid
+augmentation instead of a source of label noise.
+
+\subsection{Baseline}
+The course template provides a ResNet18 trained from scratch on each frame, with the frame
+features averaged over time and a linear head. After 10 epochs it reaches 0.405 top-1 on the
+validation folder. This is the number any closed-world video model has to beat, and it turned
+out to be a demanding one.
 
 \section{Track A: VideoMAE for four-frame clips}\label{sec:videomae}
 
@@ -139,6 +159,11 @@ A boolean mask $m\in\{0,1\}^{B\times N}$ is drawn ($m_i=1$: hidden from the enco
 With $b=0$ masking is uniform in time (V1, $r_0=0.80$). With $r_0=0.78$ and $b=0.30$
 (V2), frame 0 is 63\% hidden and frame 3 is 93\% hidden. Every sample hides the same
 number of patches per frame, so the visible tokens fit in a dense tensor.
+
+\paragraph{Why 80\%.} VideoMAE masks 90 to 95\% of a 16-frame clip, because neighbouring
+frames are nearly identical; the image MAE it derives from works best around 75\%. Four
+frames sit between the two cases (closer to a short sequence of images than to a video), and
+in our runs a ratio of 0.80 worked better than both ends, so it was kept for every variant.
 
 \paragraph{Why V2.} The standard pretext asks the model to rebuild a hidden patch from
 its context. By masking late frames more, the pretext becomes \emph{predict the future
@@ -211,11 +236,60 @@ $\alpha=0.8$: $\lambda\sim\mathrm{Beta}(\alpha,\alpha)$,
 $\tilde x=\lambda x_a+(1-\lambda)x_b$, $\tilde y=\lambda y_a+(1-\lambda)y_b$. Such a strong
 mixup is deliberate: it regularizes a ViT-B trained on only 45k clips.
 
+\paragraph{Pooling.} Two alternatives to mean pooling were tried: pooling each frame
+spatially and letting a small temporal attention weight the four frame vectors, and
+max pooling over tokens. Neither gave a significant gain, so the simplest option stayed.
+
 \subsection{Learning-rate sweep}
-The first submission of V1 scored 0.369. To check whether the fine-tuning learning
-rate was holding the variants back, I swept
+The first fine-tuning of all four encoders used a learning rate of $5\cdot10^{-4}$, a
+common value for supervised ViTs. All four runs collapsed below 18\% on the validation
+folder (Table~\ref{tab:lr}, Fig.~\ref{fig:lr}): at that rate the first epochs overwrite what
+pretraining put in the encoder. The same V1 encoder fine-tuned at $10^{-4}$ reaches 40\%,
+a factor of three, with nothing else changed. I then swept
 $\text{lr}\in\{5\cdot10^{-5},10^{-4},2\cdot10^{-4}\}$ for each of the four encoders
-(12 runs). $10^{-4}$ with cosine decay and 5 warmup epochs was the sweet spot:
+(12 configurations). $10^{-4}$ with cosine decay and 5 warmup epochs was the best value,
+and it is the one used for every result below. For an encoder pretrained on a small
+dataset, the learning rate was by far the most important hyperparameter of the project.
+
+\begin{table}[H]
+\centering\small
+\caption{Validation top-1 (official validation folder) after fine-tuning, by learning rate.}
+\label{tab:lr}
+\begin{tabular}{lcc}
+\toprule
+Encoder & lr $=5\cdot10^{-4}$ & lr $=10^{-4}$ \\
+\midrule
+V1, uniform masking & 0.135 & 0.396 (run A), 0.418 (run B) \\
+V2, anticipation-biased masking & 0.147 & 0.416 \\
+V3, frame differences & 0.136 & \\
+V4, MAE-2D + temporal Transformer & 0.171 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.78\textwidth, height=5.2cm, ybar, bar width=11pt,
+  symbolic x coords={V1,V2,V3,V4}, xtick=data,
+  ymin=0, ymax=0.52, ylabel={validation top-1},
+  legend style={at={(0.99,0.99)},anchor=north east,draw=none,font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/precision=3},
+  axis lines*=left, ymajorgrids, grid style={gray!20}]
+\addplot[fill=cgrey,draw=none] coordinates {(V1,0.1352) (V2,0.1468) (V3,0.1355) (V4,0.1706)};
+\addplot[fill=cant,draw=none] coordinates {(V1,0.4179) (V2,0.4156)};
+\legend{lr $=5\cdot10^{-4}$, lr $=10^{-4}$ (best V1 run)}
+\end{axis}
+\end{tikzpicture}
+\caption{Fine-tuning learning rate. At $5\cdot10^{-4}$ every encoder collapses; at $10^{-4}$
+V1 and V2 recover three times the accuracy. No validation-folder score was logged for V3 and
+V4 at $10^{-4}$; Section~\ref{sec:variants} gives their ranking from the team summary.}
+\label{fig:lr}
+\end{figure}
+
+\noindent The schedule is
 \begin{equation}
 \eta_e=\begin{cases}
 \eta_{\max}\,e/e_w & e\leq e_w,\\[0.3em]
@@ -267,6 +341,40 @@ expressive than mean pooling.
 (lighter than in Track A since the model is already well trained), early stopping on
 validation loss with patience 4, AdamW with weight decay 0.05.
 
+\paragraph{Eight frames.} V-JEPA~2 was pretrained on long clips, so the four frames were
+also resampled to eight. Twice as many tokens means larger gradients and a model that
+overfits more easily, so three hyperparameters were adjusted together
+(Table~\ref{tab:vjepa8}). The score did not move (0.63 in both cases): the extra frames are
+interpolated, not new information.
+
+\begin{table}[H]
+\centering\small
+\caption{V-JEPA~2 hyperparameters, four against eight frames.}
+\label{tab:vjepa8}
+\begin{tabularx}{0.92\textwidth}{lccX}
+\toprule
+ & 4 frames & 8 frames & Reason \\
+\midrule
+Learning rate & $5\cdot10^{-5}$ & $3.5\cdot10^{-5}$ & twice the tokens, larger gradients \\
+Mixup $\alpha$ & 0.3 & 0.5 & more capacity to overfit, stronger mixing \\
+Head dropout & 0.1 & 0.2 & same reason \\
+Batch & 6 & 4 & GPU memory \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{LoRA.} The best open-world model keeps the backbone frozen and adds low-rank
+adapters~\cite{hu2022lora} of rank $r=16$ to the attention projections: $W' = W + BA$ with
+$B\in\R^{d\times r}$, $A\in\R^{r\times d}$. Only 1.5M parameters are trained, 0.5\% of the
+network. The low-rank bottleneck acts as a regularizer on a 326M-parameter model fine-tuned
+on 45k clips, and it brought the score to 0.65.
+
+\paragraph{An imported VideoMAE.} We also fine-tuned \texttt{MCG-NJU/videomae-base-finetuned-ssv2}
+from HuggingFace, replacing its 174-class SSv2 head with a 33-class one. It reached only 0.51.
+The model expects 16 frames: feeding it 4 or 8 truncates the position embeddings and breaks
+what pretraining learned, so the clips had to be resampled to 16 frames, and even then the
+model stayed far below V-JEPA~2.
+
 \subsection{Test-time augmentation}
 At inference the softmax is averaged over five spatial views (four corners and the
 center), without horizontal flip:
@@ -283,38 +391,169 @@ errors are strongly correlated, and the weakest one pulls the average down.
 
 \section{Results}
 
-\begin{table}[h]
-\centering\small
-\caption{Kaggle submissions (top-1 accuracy). One run per configuration.}
+\begin{table}[H]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\caption{All logged results (top-1 accuracy, 33 classes). One run per configuration.
+hold-out: random split of the training set; val\_dir: official validation folder;
+Kaggle: public leaderboard. Rows marked $^\dagger$ come from the team summary table.}
 \label{tab:results}
 \begin{tabular}{llccc}
 \toprule
 \textbf{Track} & \textbf{Model} & \textbf{hold-out} & \textbf{val\_dir} & \textbf{Kaggle} \\
 \midrule
+A & ResNet18 from scratch (course baseline) & & 0.4047 & \\
+A & VideoMAE V1 to V4, fine-tuned at lr $5\cdot10^{-4}$ & & 0.135 to 0.171 & \\
 A & VideoMAE V1, uniform masking (run A) & $\sim$0.55 & 0.3964 & 0.369 \\
 A & VideoMAE V1, uniform masking (run B, epoch 36 of 50) & 0.6051 & 0.4179 & 0.4029 \\
 A & \textbf{VideoMAE V2, anticipation-biased masking} & 0.6216 & 0.4156 & \textbf{0.4229} \\
-A & Ensemble of the three + 5-crop TTA & & & 0.3772 \\
+A & Ensemble V1 (A) + V1 (B) + V2 + 5-crop TTA & & & 0.3772 \\
+A & Final team ensemble, trained on train + val$^\dagger$ & & & 0.4758 \\
 \midrule
-B & \textbf{V-JEPA~2 ViT-L + attentive probe + 5-crop TTA} & & 0.6402 & \textbf{0.63} \\
+B & VideoMAE-B pretrained on SSv2 (HuggingFace), 16 frames$^\dagger$ & & & 0.51 \\
+B & V-JEPA~2 ViT-L + probe + 5-crop TTA, 4 frames & & 0.6402 & 0.63 \\
+B & V-JEPA~2 ViT-L + probe, 8 frames$^\dagger$ & & & 0.63 \\
+B & \textbf{V-JEPA~2 ViT-L + probe + LoRA ($r=16$), 8 frames}$^\dagger$ & & & \textbf{0.65} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.8\textwidth, height=5.4cm, xbar, bar width=8pt, bar shift=0pt, xmin=0, xmax=0.78,
+  ytick={0,1,2,3,4,5}, yticklabels={V-JEPA~2 8f LoRA,V-JEPA~2 4f,VideoMAE HF (B),V2 anticipation,V1 run B,V1 run A},
+  ytick style={draw=none}, yticklabel style={font=\small},
+  xlabel={Kaggle top-1}, axis lines*=left, xmajorgrids, grid style={gray!20},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/precision=3},
+  enlarge y limits=0.12]
+\addplot[fill=copen,draw=none] coordinates {(0.65,0) (0.63,1)};
+\addplot[fill=cgrey,draw=none] coordinates {(0.51,2)};
+\addplot[fill=cant,draw=none] coordinates {(0.4229,3)};
+\addplot[fill=cuni,draw=none] coordinates {(0.4029,4) (0.369,5)};
+\end{axis}
+\end{tikzpicture}
+\caption{Leaderboard scores. Orange and blue: closed world, from scratch. Green and grey: open
+world, from pretrained weights.}
+\label{fig:results}
+\end{figure}
+
+\subsection{Anticipation-biased masking}
+V2 gives the best single closed-world model, more than 3 points of Kaggle top-1 above
+uniform masking. The size of the gain depends on the reference run: the two V1 runs share
+the same recipe but differ by 3.4 points, so V2 is 5.3 points above the first and 2.0 above
+the second. With one run per configuration, run-to-run variation on this dataset is of the
+same order as the effects being measured; on the validation folder V2 and the better V1 run
+are within 0.2 points of each other. The result is a consistent signal on the leaderboard,
+not a statistically established gap.
+
+\subsection{Other pretraining variants}\label{sec:variants}
+No validation-folder score was logged for V3 and V4 at the final learning rate. The team
+summary, which evaluated all four encoders with the same protocol, ranks them as follows:
+V2 first (0.44), V1 and V3 tied (0.43), V4 last (0.41), and an ensemble of the four at 0.45.
+Frame differences therefore did not help on their own, and separating the spatial and
+temporal roles (V4) cost two points; V4 was trained mainly to add diversity to an ensemble.
+
+\subsection{Local metrics against the leaderboard}
+A random hold-out carved from the training set overestimated accuracy by about 20 points
+(0.62 against 0.42 on Kaggle for V2), while the official validation folder stayed within 3
+points of the leaderboard for every run (Fig.~\ref{fig:calib}). Clips filmed by the same
+person in the same scene probably end up on both sides of a random split, so the hold-out
+rewards memorization as much as generalization. After this was noticed, the code was changed to
+evaluate on the validation folder at the end of every run and to store that score in the
+checkpoint.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.72\textwidth, height=5.4cm, xmin=-0.2, xmax=2.2, ymin=0.34, ymax=0.66,
+  xtick={0,1,2}, xticklabels={random hold-out, validation folder, Kaggle},
+  ylabel={top-1}, axis lines*=left, ymajorgrids, grid style={gray!20},
+  legend style={at={(0.98,0.98)},anchor=north east,draw=none,font=\small}]
+\addplot[cuni,thick,mark=*] coordinates {(0,0.55) (1,0.3964) (2,0.369)};
+\addplot[cunib,thick,mark=*] coordinates {(0,0.6051) (1,0.4179) (2,0.4029)};
+\addplot[cant,thick,mark=*] coordinates {(0,0.6216) (1,0.4156) (2,0.4229)};
+\legend{V1 run A, V1 run B, V2}
+\end{axis}
+\end{tikzpicture}
+\caption{The same three models measured three ways. The random hold-out is about 20 points
+too optimistic; the validation folder tracks the leaderboard.}
+\label{fig:calib}
+\end{figure}
+
+\subsection{From scratch against pretrained}
+From the best single closed-world model (0.42) to the best open-world one (0.65), the gap is 23
+points. It measures what an encoder pretrained on a large corpus of internet video brings
+compared with self-supervised pretraining on 45k four-frame clips. The closed-world VideoMAE
+also beats the ResNet18 baseline only by a small margin on the validation folder (0.418
+against 0.405): a ViT-B pretrained for 400 epochs on so little data barely catches up with a
+convolutional network, whose inductive biases suit small datasets. More data, or a longer
+pretraining, is the main lever left in the closed world.
+
+\subsection{Ensembles}
+The uniform ensemble of the three VideoMAE runs regresses (0.377 against 0.423 for V2 alone),
+for three reasons: the weakest member (0.369) pulls the average down with equal weights, the
+three models share backbone, data and fine-tuning and so make correlated errors, and the
+5-crop TTA used for the ensemble hurts VideoMAE. The final team submission instead combined
+more diverse models, weighted them, and was trained on train and validation together; it
+scored 0.4758 on the public leaderboard and 0.4809 on the private one, the small rise
+suggesting the submission did not overfit the public split.
+
+\section{Other directions explored by the team}
+
+\subsection{Video Swin Transformer (Kristen Boitier)}
+Kristen fine-tuned a Video Swin Transformer~\cite{liu2022swin}, Small variant, initialized
+from Kinetics-400. Video Swin computes attention inside local 3D windows, shifted from one
+block to the next so that neighbouring windows exchange information, which brings the cost
+of attention from $\mathcal O(N^2)$ to $\mathcal O(NM)$ for windows of $M$ tokens. The
+pretrained model expects long clips, so the four frames were repeated to 32. The head was a
+small MLP (dropout, linear, GELU, LayerNorm, dropout, linear), with differentiated learning
+rates ($7\cdot10^{-6}$ for the backbone, $8\cdot10^{-5}$ for the head), AdamW, cosine
+schedule, mixup, label smoothing, random erasing, and a 7-view temporal TTA.
+
+\begin{table}[H]
+\centering\small
+\caption{Video Swin variants (validation top-1, team summary).}
+\begin{tabular}{lccc}
+\toprule
+Variant & Frames & TTA views & Val top-1 \\
+\midrule
+Swin-Tiny & 16 & 5 & $\approx$0.35 \\
+Swin-Tiny, strong regularization, EMA & 16 & 5 & $\approx$0.37 \\
+Swin-Small & 16 & 5 & $\approx$0.39 \\
+Swin-Small & 32 & 5 & $\approx$0.42 \\
+Swin-Small, reduced dropout & 32 & 5 & $\approx$0.40 \\
+\textbf{Swin-Small, differentiated lr, EMA} & 32 & 7 & \textbf{0.434} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Swin-Base did not fit the GPU budget. Repeating frames to 32 lets the pretrained
+backbone run unchanged, but it adds no temporal information: the model mostly uses
+appearance and very short-range motion.
+
+\subsection{Reading the confusion matrix}
+The confusion matrix of the Swin model shows four families of errors, each of which led to
+an idea.
 \begin{itemize}[leftmargin=*,topsep=2pt,itemsep=2pt]
-  \item \textbf{Anticipation-biased masking gives the best closed-world model}, more
-  than 3 points of Kaggle top-1 above uniform masking. The size of the gain depends on
-  the reference run: the two V1 runs share the same recipe but differ by 3.4 points,
-  so V2 is 5.3 points above the first and 2.0 above the second. With one run per
-  configuration, run-to-run variation on this dataset is of the same order as the
-  effects being measured.
-  \item \textbf{The internal hold-out is misleading.} It overestimates accuracy by about
-  20 points (0.62 against 0.42 on Kaggle); the official validation folder stayed within
-  3 points of the leaderboard and was the only reliable local signal.
-  \item \textbf{Track A to Track B: +21 points.} This measures what an encoder pretrained
-  on millions of videos brings compared with self-supervised pretraining on 45k clips.
-  \item \textbf{The ensemble regresses}: diversity of pretext (V1 and V2) is not enough to
-  decorrelate errors after identical fine-tuning.
+  \item \textbf{Inverse actions} (opening/closing, covering/uncovering, folding/unfolding):
+  same objects, same posture, only the direction of time differs. Idea: an auxiliary head
+  predicting whether the clip is played forward or reversed, trained on clips randomly
+  reversed, with $\mathcal L=\mathcal L_{\mathrm{class}}+\lambda\,\mathcal L_{\mathrm{order}}$.
+  \item \textbf{Directions of motion} (up/down, closer/away): the model sees that something
+  moves but not where. Idea: a second branch fed with motion maps $|I_{t+1}-I_t|$, fused
+  with the RGB branch before the head, in the same spirit as V3.
+  \item \textbf{Real against pretended actions} (``pretending to\ldots''): the beginning of the
+  gesture is identical and the four frames rarely reach the end of the action. Lowering the
+  regularization to let the model pick up finer cues did not help.
+  \item \textbf{The ``putting'' family} (behind, in front of, into, next to, onto): the class
+  depends on the final spatial relation between two objects. Ideas: an auxiliary loss
+  predicting a simplified spatial relation,
+  $\mathcal L=\mathcal L_{\mathrm{class}}+\lambda\,\mathcal L_{\mathrm{relation}}$, and more
+  weight on the last frames, where the relation appears. The gains were small, probably
+  because four frames rarely show the final configuration.
 \end{itemize}
 
 \section{Conclusion}
@@ -323,9 +562,12 @@ problem: VideoMAE (generative, pixel reconstruction) in the closed world and V-J
 (predictive, latent space) in the open world. The main contribution on the closed-world
 side is anticipation-biased masking: by skewing the masking ratio in time
 (Eq.~\ref{eq:antic-bias}), the pretext becomes predicting the future from the past,
-which is aligned with the downstream task, and it gave the best closed-world score
+which is aligned with the downstream task, and it gave the best single-model closed-world score
 (0.423). On the open-world side, an attentive probe on a pretrained V-JEPA~2 ViT-L,
-fine-tuned with a low learning rate, light mixup and 5-crop TTA, reaches 0.63. A more
+fine-tuned with a low learning rate, light mixup and 5-crop TTA, reaches 0.63, and 0.65
+with eight frames and LoRA adapters. The other lessons are practical ones: the fine-tuning
+learning rate decides whether a small-data pretrained encoder survives at all, and only the
+official validation folder predicted the leaderboard. A more
 careful protocol would add several seeds per configuration and a sweep over $b$,
 including negative values as a control.
 
@@ -335,6 +577,8 @@ including negative values as a control.
 \bibitem{lecun2022jepa} Y.~LeCun. \emph{A Path Towards Autonomous Machine Intelligence.} OpenReview, 2022.
 \bibitem{vjepa2} M.~Assran \emph{et al.} \emph{V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning.} 2025.
 \bibitem{ssv2} R.~Goyal \emph{et al.} \emph{The ``something something'' video database for learning and evaluating visual common sense.} ICCV 2017.
+\bibitem{liu2022swin} Z.~Liu \emph{et al.} \emph{Video Swin Transformer.} CVPR 2022.
+\bibitem{hu2022lora} E.~J.~Hu \emph{et al.} \emph{LoRA: Low-Rank Adaptation of Large Language Models.} ICLR 2022.
 \bibitem{grill2020byol} J.-B.~Grill \emph{et al.} \emph{Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning.} NeurIPS 2020.
 \end{thebibliography}
 
