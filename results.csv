@@ -1,4 +1,4 @@
-group,label,world,frames,lr,holdout_top1,val_dir_top1,kaggle_top1,note
+group,label,world,frames,lr,holdout_top1,val_dir_top1,test_top1,note
 baseline,ResNet18 from scratch + temporal pooling,closed,4,,,0.4047,,10 epochs; course baseline
 lr_sweep,V1 uniform masking lr=5e-4,closed,4,5e-4,,0.1352,,fine-tuning diverged
 lr_sweep,V2 anticipation masking lr=5e-4,closed,4,5e-4,,0.1468,,fine-tuning diverged
@@ -12,4 +12,4 @@ open,V-JEPA 2 ViT-L + attentive probe + 5-crop TTA,open,4,5e-5,,0.6402,0.63,full
 open,V-JEPA 2 ViT-L + attentive probe,open,8,3.5e-5,,,0.63,team summary table
 open,V-JEPA 2 ViT-L + attentive probe + LoRA r=16,open,8,,,,0.65,team summary table; 1.5M trainable parameters
 open,VideoMAE-B pretrained on SSv2 (HuggingFace),open,16,5e-5,,,0.51,team summary table
-team,Final team submission (ensemble trained on train+val),closed,,,,,0.4758,public leaderboard; 0.4809 on the private leaderboard
+team,Final team submission (ensemble trained on train+val),closed,,,,,0.4758,public half of the test set; 0.4809 on the private half

@@ -55,12 +55,12 @@ allowed, I implemented VideoMAE from scratch, adapted it to four-frame clips and
 introduced \emph{anticipation-biased tube masking}, a masking schedule that hides
 the end of the clip more than its beginning, so that the self-supervised pretext
 becomes predicting the future from the past. It gave our best single closed-world model
-(0.423 Kaggle top-1), more than 3 points above uniform masking. In the open-world
+(0.423 top-1 on the test set), 3.7 points above the mean of two uniform-masking runs. In the open-world
 track, V-JEPA~2 ViT-L with an attentive probe reaches 0.63, and 0.65 with eight
 frames and LoRA. This report describes both models layer by layer, then every
 experiment we ran: a ResNet18 baseline, four pretraining variants, a learning-rate sweep,
 softmax ensembles, test-time augmentation, an imported VideoMAE and LoRA in the open world,
-a study of how local metrics track the leaderboard, and the other directions explored by
+a study of how local metrics track the test set, and the other directions explored by
 the team (Video Swin, auxiliary losses targeting the main confusions).
 \end{abstract}
 
@@ -395,11 +395,11 @@ errors are strongly correlated, and the weakest one pulls the average down.
 \centering\footnotesize\setlength{\tabcolsep}{3.5pt}
 \caption{All logged results (top-1 accuracy, 33 classes). One run per configuration.
 hold-out: random split of the training set; val\_dir: official validation folder;
-Kaggle: public leaderboard. Rows marked $^\dagger$ come from the team summary table.}
+test: hidden test set of the challenge (public half). Rows marked $^\dagger$ come from the team summary table.}
 \label{tab:results}
 \begin{tabular}{llccc}
 \toprule
-\textbf{Track} & \textbf{Model} & \textbf{hold-out} & \textbf{val\_dir} & \textbf{Kaggle} \\
+\textbf{Track} & \textbf{Model} & \textbf{hold-out} & \textbf{val\_dir} & \textbf{test} \\
 \midrule
 A & ResNet18 from scratch (course baseline) & & 0.4047 & \\
 A & VideoMAE V1 to V4, fine-tuned at lr $5\cdot10^{-4}$ & & 0.135 to 0.171 & \\
@@ -424,7 +424,7 @@ B & \textbf{V-JEPA~2 ViT-L + probe + LoRA ($r=16$), 8 frames}$^\dagger$ & & & \t
   width=0.8\textwidth, height=5.4cm, xbar, bar width=8pt, bar shift=0pt, xmin=0, xmax=0.78,
   ytick={0,1,2,3,4,5}, yticklabels={V-JEPA~2 8f LoRA,V-JEPA~2 4f,VideoMAE HF (B),V2 anticipation,V1 run B,V1 run A},
   ytick style={draw=none}, yticklabel style={font=\small},
-  xlabel={Kaggle top-1}, axis lines*=left, xmajorgrids, grid style={gray!20},
+  xlabel={test top-1}, axis lines*=left, xmajorgrids, grid style={gray!20},
   nodes near coords, nodes near coords style={font=\scriptsize},
   every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/precision=3},
   enlarge y limits=0.12]
@@ -434,18 +434,17 @@ B & \textbf{V-JEPA~2 ViT-L + probe + LoRA ($r=16$), 8 frames}$^\dagger$ & & & \t
 \addplot[fill=cuni,draw=none] coordinates {(0.4029,4) (0.369,5)};
 \end{axis}
 \end{tikzpicture}
-\caption{Leaderboard scores. Orange and blue: closed world, from scratch. Green and grey: open
+\caption{Test-set scores. Orange and blue: closed world, from scratch. Green and grey: open
 world, from pretrained weights.}
 \label{fig:results}
 \end{figure}
 
 \subsection{Anticipation-biased masking}
-V2 gives the best single closed-world model, more than 3 points of Kaggle top-1 above
-uniform masking. The size of the gain depends on the reference run: the two V1 runs share
-the same recipe but differ by 3.4 points, so V2 is 5.3 points above the first and 2.0 above
-the second. With one run per configuration, run-to-run variation on this dataset is of the
+V2 gives the best single closed-world model, 3.7 points of test top-1 above the mean of
+the two uniform-masking runs (0.423 against 0.386). The two V1 runs share the same recipe
+but differ by 3.4 points, so measured against each of them the gain is 5.3 and 2.0 points. With one run per configuration, run-to-run variation on this dataset is of the
 same order as the effects being measured; on the validation folder V2 and the better V1 run
-are within 0.2 points of each other. The result is a consistent signal on the leaderboard,
+are within 0.2 points of each other. The result is a consistent signal on the test set,
 not a statistically established gap.
 
 \subsection{Other pretraining variants}\label{sec:variants}
@@ -455,10 +454,10 @@ V2 first (0.44), V1 and V3 tied (0.43), V4 last (0.41), and an ensemble of the f
 Frame differences therefore did not help on their own, and separating the spatial and
 temporal roles (V4) cost two points; V4 was trained mainly to add diversity to an ensemble.
 
-\subsection{Local metrics against the leaderboard}
+\subsection{Local metrics against the test set}
 A random hold-out carved from the training set overestimated accuracy by about 20 points
-(0.62 against 0.42 on Kaggle for V2), while the official validation folder stayed within 3
-points of the leaderboard for every run (Fig.~\ref{fig:calib}). Clips filmed by the same
+(0.62 against 0.42 on the test set for V2), while the official validation folder stayed
+within 3 points of the test score for every run (Fig.~\ref{fig:calib}). Clips filmed by the same
 person in the same scene probably end up on both sides of a random split, so the hold-out
 rewards memorization as much as generalization. After this was noticed, the code was changed to
 evaluate on the validation folder at the end of every run and to store that score in the
@@ -469,7 +468,7 @@ checkpoint.
 \begin{tikzpicture}
 \begin{axis}[
   width=0.72\textwidth, height=5.4cm, xmin=-0.2, xmax=2.2, ymin=0.34, ymax=0.66,
-  xtick={0,1,2}, xticklabels={random hold-out, validation folder, Kaggle},
+  xtick={0,1,2}, xticklabels={random hold-out, validation folder, test set},
   ylabel={top-1}, axis lines*=left, ymajorgrids, grid style={gray!20},
   legend style={at={(0.98,0.98)},anchor=north east,draw=none,font=\small}]
 \addplot[cuni,thick,mark=*] coordinates {(0,0.55) (1,0.3964) (2,0.369)};
@@ -479,7 +478,7 @@ checkpoint.
 \end{axis}
 \end{tikzpicture}
 \caption{The same three models measured three ways. The random hold-out is about 20 points
-too optimistic; the validation folder tracks the leaderboard.}
+too optimistic; the validation folder tracks the test set.}
 \label{fig:calib}
 \end{figure}
 
@@ -498,8 +497,8 @@ for three reasons: the weakest member (0.369) pulls the average down with equal 
 three models share backbone, data and fine-tuning and so make correlated errors, and the
 5-crop TTA used for the ensemble hurts VideoMAE. The final team submission instead combined
 more diverse models, weighted them, and was trained on train and validation together; it
-scored 0.4758 on the public leaderboard and 0.4809 on the private one, the small rise
-suggesting the submission did not overfit the public split.
+scored 0.4758 on the public half of the test set and 0.4809 on the private half, the
+small rise suggesting the submission did not overfit the public split.
 
 \section{Other directions explored by the team}
 
@@ -567,7 +566,7 @@ which is aligned with the downstream task, and it gave the best single-model clo
 fine-tuned with a low learning rate, light mixup and 5-crop TTA, reaches 0.63, and 0.65
 with eight frames and LoRA adapters. The other lessons are practical ones: the fine-tuning
 learning rate decides whether a small-data pretrained encoder survives at all, and only the
-official validation folder predicted the leaderboard. A more
+official validation folder predicted the test score. A more
 careful protocol would add several seeds per configuration and a sweep over $b$,
 including negative values as a control.
 

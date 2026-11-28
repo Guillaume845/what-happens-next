@@ -469,7 +469,7 @@ def main(cfg: DictConfig) -> None:
 
     # ------------------------------------------------------------------
     # Final eval on the OFFICIAL val_dir split (the only signal that
-    # correlates with Kaggle leaderboard, the hold-out random split
+    # correlates with the challenge test set, the hold-out random split
     # leaks because train/val come from the same SSv2 actor distribution).
     # Loads the best ckpt, runs inference, writes val_dir_top1/top5 back
     # into the ckpt + logs to wandb summary.
