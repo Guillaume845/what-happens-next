@@ -101,11 +101,11 @@ The masking idea is one lever among many. Getting the most out of four frames an
 These families remain the main source of errors: with four frames, the end of the action that would separate them is often not in the clip at all, which is exactly why the task is about anticipation.
 
 **Closest recent papers, and what they would add.** Anticipation-biased masking belongs to a family of work on *where* to mask. None of the papers below was reproduced here; they are the next steps I would take.
-- *MGMAE* (Huang et al., ICCV 2023) moves the mask along optical flow so that the model cannot copy a patch from the next frame. Our bias shapes the mask in time, theirs along motion; the two combine naturally.
-- *AdaMAE* (Bandara et al., CVPR 2023) learns the masking distribution with a small sampling network instead of fixing it by hand. It would tell whether the 63% to 93% schedule is close to what a learned policy picks.
-- *Masked Motion Encoding* (Sun et al., CVPR 2023) reconstructs motion trajectories instead of pixels, which targets exactly the "direction of motion" confusions above.
-- *VideoMAE V2* (Wang et al., CVPR 2023) also masks the decoder input, which cuts pretraining cost enough to train much longer. Longer pretraining is the main lever left in the closed world.
-- *Anticipative Video Transformer* (Girdhar and Grauman, ICCV 2021) adds a loss that predicts the features of future frames during supervised training: an anticipation objective at fine-tuning time, complementary to ours at pretraining time.
+- [*MGMAE*](https://arxiv.org/abs/2308.10794) (Huang et al., ICCV 2023) moves the mask along optical flow so that the model cannot copy a patch from the next frame. Our bias shapes the mask in time, theirs along motion; the two combine naturally.
+- [*AdaMAE*](https://arxiv.org/abs/2211.09120) (Bandara et al., CVPR 2023) learns the masking distribution with a small sampling network instead of fixing it by hand. It would tell whether the 63% to 93% schedule is close to what a learned policy picks.
+- [*Masked Motion Encoding*](https://arxiv.org/abs/2210.06096) (Sun et al., CVPR 2023) reconstructs motion trajectories instead of pixels, which targets exactly the "direction of motion" confusions above.
+- [*VideoMAE V2*](https://arxiv.org/abs/2303.16727) (Wang et al., CVPR 2023) also masks the decoder input, which cuts pretraining cost enough to train much longer. Longer pretraining is the main lever left in the closed world.
+- [*Anticipative Video Transformer*](https://arxiv.org/abs/2106.02036) (Girdhar and Grauman, ICCV 2021) adds a loss that predicts the features of future frames during supervised training: an anticipation objective at fine-tuning time, complementary to ours at pretraining time.
 
 The [report](report/report.pdf) covers the architecture in detail, every number behind this list, and the full results tables.
 
@@ -137,3 +137,28 @@ report/         full write-up (PDF and LaTeX)
 Done with Kristen Boitier for the deep learning for computer vision course at École polytechnique (Pascal Vanier, spring 2026); Kristen led the Video Swin side, described in the report. Data loading and the ResNet18 baseline started from the course template by Lucas Degeorge. Clips from [Something-Something v2](https://arxiv.org/abs/1706.04261). Main references: [VideoMAE](https://arxiv.org/abs/2203.12602), [MAE](https://arxiv.org/abs/2111.06377), [V-JEPA 2](https://arxiv.org/abs/2506.09985).
 
 Code under the MIT license; the 16 sample frames in `simulation/assets/` remain under the Something-Something v2 license.
+
+## References
+
+**Masked autoencoders and latent prediction**
+- K. He et al., [Masked Autoencoders Are Scalable Vision Learners](https://arxiv.org/abs/2111.06377), CVPR 2022.
+- Z. Tong et al., [VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training](https://arxiv.org/abs/2203.12602), NeurIPS 2022.
+- M. Assran et al., [Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture](https://arxiv.org/abs/2301.08243) (I-JEPA), CVPR 2023.
+- A. Bardes et al., [Revisiting Feature Prediction for Learning Visual Representations from Video](https://arxiv.org/abs/2404.08471) (V-JEPA), TMLR 2024.
+- M. Assran et al., [V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning](https://arxiv.org/abs/2506.09985), 2025.
+
+**Where to mask, and anticipation**
+- B. Huang et al., [MGMAE: Motion Guided Masking for Video Masked Autoencoding](https://arxiv.org/abs/2308.10794), ICCV 2023.
+- W. G. C. Bandara et al., [AdaMAE: Adaptive Masking for Efficient Spatiotemporal Learning with Masked Autoencoders](https://arxiv.org/abs/2211.09120), CVPR 2023.
+- X. Sun et al., [Masked Motion Encoding for Self-Supervised Video Representation Learning](https://arxiv.org/abs/2210.06096), CVPR 2023.
+- L. Wang et al., [VideoMAE V2: Scaling Video Masked Autoencoders with Dual Masking](https://arxiv.org/abs/2303.16727), CVPR 2023.
+- R. Girdhar and K. Grauman, [Anticipative Video Transformer](https://arxiv.org/abs/2106.02036), ICCV 2021.
+
+**Toolkit**
+- L. Wang et al., [Temporal Segment Networks: Towards Good Practices for Deep Action Recognition](https://arxiv.org/abs/1608.00859), ECCV 2016.
+- I. Misra, C. L. Zitnick and M. Hebert, [Shuffle and Learn: Unsupervised Learning using Temporal Order Verification](https://arxiv.org/abs/1603.08561), ECCV 2016.
+- E. J. Hu et al., [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685), ICLR 2022.
+- Z. Liu et al., [Video Swin Transformer](https://arxiv.org/abs/2106.13230), CVPR 2022.
+
+**Data**
+- R. Goyal et al., [The "something something" video database for learning and evaluating visual common sense](https://arxiv.org/abs/1706.04261), ICCV 2017.
