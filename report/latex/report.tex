@@ -407,7 +407,7 @@ A & VideoMAE V1, uniform masking (run A) & $\sim$0.55 & 0.3964 & 0.369 \\
 A & VideoMAE V1, uniform masking (run B, epoch 36 of 50) & 0.6051 & 0.4179 & 0.4029 \\
 A & \textbf{VideoMAE V2, anticipation-biased masking} & 0.6216 & 0.4156 & \textbf{0.4229} \\
 A & Ensemble V1 (A) + V1 (B) + V2 + 5-crop TTA & & & 0.3772 \\
-A & Final team ensemble, trained on train + val$^\dagger$ & & & 0.4758 \\
+A & Final team ensemble$^\dagger$ & & & 0.4758 \\
 \midrule
 B & VideoMAE-B pretrained on SSv2 (HuggingFace), 16 frames$^\dagger$ & & & 0.51 \\
 B & V-JEPA~2 ViT-L + probe + 5-crop TTA, 4 frames & & 0.6402 & 0.63 \\
@@ -496,7 +496,7 @@ The uniform ensemble of the three VideoMAE runs regresses (0.377 against 0.423 f
 for three reasons: the weakest member (0.369) pulls the average down with equal weights, the
 three models share backbone, data and fine-tuning and so make correlated errors, and the
 5-crop TTA used for the ensemble hurts VideoMAE. The final team submission instead combined
-more diverse models, weighted them, and was trained on train and validation together; it
+more diverse models with weights; it
 scored 0.4758 on the public half of the test set and 0.4809 on the private half, the
 small rise suggesting the submission did not overfit the public split.
 

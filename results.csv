@@ -12,4 +12,4 @@ open,V-JEPA 2 ViT-L + attentive probe + 5-crop TTA,open,4,5e-5,,0.6402,0.63,full
 open,V-JEPA 2 ViT-L + attentive probe,open,8,3.5e-5,,,0.63,team summary table
 open,V-JEPA 2 ViT-L + attentive probe + LoRA r=16,open,8,,,,0.65,team summary table; 1.5M trainable parameters
 open,VideoMAE-B pretrained on SSv2 (HuggingFace),open,16,5e-5,,,0.51,team summary table
-team,Final team submission (ensemble trained on train+val),closed,,,,,0.4758,public half of the test set; 0.4809 on the private half
+team,Final team submission (ensemble),closed,,,,,0.4758,public half of the test set; 0.4809 on the private half
