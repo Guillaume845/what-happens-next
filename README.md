@@ -50,7 +50,7 @@ Under the closed-world rules (no pretrained weights, 45k clips of 4 frames, 33 c
 
 In the open world, V-JEPA 2 ViT-L pretrained by Meta reaches 0.63 to 0.65. The gap of more than 20 points is roughly what pretraining on millions of videos buys over pretraining on 45k clips.
 
-### Every model we tested
+### Best models we tested
 
 | | Model | Top-1 |
 |---|---|---|
