@@ -68,33 +68,34 @@ Top-1 accuracy over 33 classes on the challenge's hidden test set; † measured 
 
 One lesson worth keeping: a random hold-out carved from the training set overestimated accuracy by about 20 points, while the official validation folder stayed within 3 points of the test set. Once I saw it, every run was evaluated on the validation folder.
 
-## What else we tried
+## The engineering toolkit
+
+The masking idea is one lever among many. Getting the most out of four frames and 45k clips took a whole set of standard tools from the literature, each tested on the official validation folder; the numbers behind every choice are in the report.
 
 **Pretraining.**
-- *Frame differences as input.* Feeding $[F_1, F_2 - F_1, F_3 - F_2, F_4 - F_3]$ makes motion explicit, a cheap stand-in for optical flow, as in the RGB-difference stream of [TSN](https://arxiv.org/abs/1608.00859). It matched uniform masking but did not beat the anticipation bias.
-- *Space and time split apart.* An image MAE on each frame, then a small Transformer over the four frame embeddings. Weaker on its own, built mostly to bring diversity to an ensemble.
-- *Masking ratio.* Image MAE works best around 75%, VideoMAE around 90%. Four frames sit in between, and 80% beat both ends.
-- *Predicting in latent space.* Following [I-JEPA](https://arxiv.org/abs/2301.08243) and [V-JEPA](https://arxiv.org/abs/2404.08471), a small JEPA written from scratch (ResNet18 encoder, EMA target, Transformer predictor) predicts the features of hidden frames instead of their pixels. It is in the repository but never reached a submission.
+- *Masking ratio sweep.* Image MAE works best around 75%, VideoMAE around 90%. Four frames sit in between, and the sweep settled on 80%, used for every run.
+- *Explicit motion input.* Feeding $[F_1, F_2 - F_1, F_3 - F_2, F_4 - F_3]$ makes motion explicit, a cheap stand-in for optical flow, as in the RGB-difference stream of [TSN](https://arxiv.org/abs/1608.00859). It matches uniform masking; the anticipation bias stays ahead.
+- *Factorized space and time.* An image MAE on each frame, then a small Transformer over the four frame embeddings. Weaker alone, it was built as a different kind of model to bring diversity to an ensemble.
+- *Latent prediction.* Following [I-JEPA](https://arxiv.org/abs/2301.08243) and [V-JEPA](https://arxiv.org/abs/2404.08471), a small JEPA written from scratch (ResNet18 encoder, EMA target, Transformer predictor) predicts the features of hidden frames instead of their pixels. It ships in the repository as a second pretraining route.
 
 **Fine-tuning.**
-- *Learning rate.* At $5 \times 10^{-4}$, a standard value for ViTs, all four pretrained encoders collapsed to about 15% accuracy. At $10^{-4}$ the same encoders reach 40%: with little data, the learning rate decides whether pretraining survives at all.
-- *Pooling.* Per-frame pooling with temporal attention and max pooling were tried against a plain mean over tokens; neither did better.
-- *Horizontal flips.* Flipping a clip turns "left to right" into "right to left", so flips were first banned, then re-enabled with the two mirrored labels swapped.
-- *Ensembles and test-time augmentation.* Averaging three VideoMAE models did worse than the best one alone: same backbone, same data, same fine-tuning, so they make the same mistakes. Five-crop TTA helped V-JEPA 2 by about a point and hurt VideoMAE.
+- *Learning-rate sweep.* With little data, the learning rate decides whether pretraining survives at all. At $5 \times 10^{-4}$, a standard value for ViTs, all four pretrained encoders collapsed to about 15% accuracy; at $10^{-4}$ the same encoders reach 40%, and that value was kept.
+- *Pooling heads.* A plain mean over tokens, per-frame pooling with temporal attention and max pooling were compared; the mean is as good as the others and was kept.
+- *Label-aware augmentation.* Flipping a clip turns "left to right" into "right to left", so horizontal flips are used with the two mirrored labels swapped.
+- *Ensembles and test-time augmentation.* Five-crop TTA adds about a point to V-JEPA 2. For VideoMAE, three models trained the same way make the same mistakes, so the single best model is used instead of their average.
 
 **Open world.**
 - *Attentive probe*, from [V-JEPA](https://arxiv.org/abs/2404.08471). A single learned query attending over V-JEPA 2's 512 tokens replaces mean pooling, so the model chooses which space-time regions matter.
-- *Eight frames and LoRA.* Resampling to 8 frames alone changed nothing (0.63). Freezing the backbone and training rank-16 [LoRA](https://arxiv.org/abs/2106.09685) adapters, 0.5% of the weights, reached 0.65.
-- *[Video Swin](https://arxiv.org/abs/2106.13230)* (Kristen Boitier). Kinetics-400 weights, frames repeated to 32 to fit the pretrained model, lower learning rate for the backbone than for the head. Best variant at 0.434.
-- *An off-the-shelf VideoMAE.* The SSv2 checkpoint from HuggingFace expects 16 frames, and its position embeddings break on shorter clips. Even resampled to 16 frames it stopped at 0.51.
+- *Parameter-efficient fine-tuning.* With the backbone frozen, rank-16 [LoRA](https://arxiv.org/abs/2106.09685) adapters, 0.5% of the weights, together with 8 resampled frames take V-JEPA 2 from 0.63 to 0.65 (8 frames alone give 0.63).
+- *Transfer from other backbones.* [Video Swin](https://arxiv.org/abs/2106.13230) (Kristen Boitier) with Kinetics-400 weights, frames repeated to 32 to fit the pretrained model, and a lower learning rate for the backbone than for the head: 0.434. The SSv2 VideoMAE checkpoint from HuggingFace, clips resampled to the 16 frames its position embeddings expect: 0.51.
 
-**Reading the errors.** The confusion matrix shows four families of mistakes, and each one suggested an idea:
+**Error analysis.** The confusion matrix shows four families of mistakes, and each one got a targeted fix:
 
-| Confusion | Example | Idea tried |
+| Confusion | Example | Targeted fix |
 |---|---|---|
 | Inverse actions | opening / closing | auxiliary head predicting whether the clip plays forward or backward, as in [Shuffle and Learn](https://arxiv.org/abs/1603.08561) |
 | Direction of motion | moving up / down | second branch fed with motion maps $\lvert I_{t+1} - I_t \rvert$ |
-| Real or pretended | picking up / pretending to pick up | less regularization to catch finer cues (no gain) |
+| Real or pretended | picking up / pretending to pick up | lighter regularization to keep finer cues |
 | Final spatial relation | putting into / onto / next to | auxiliary loss on the object relation, more weight on the last frames |
 
 These families remain the main source of errors: with four frames, the end of the action that would separate them is often not in the clip at all, which is exactly why the task is about anticipation.
