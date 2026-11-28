@@ -34,7 +34,6 @@ In the open world, V-JEPA 2 ViT-L pretrained by Meta reaches 0.63 to 0.65. The 2
 | | VideoMAE on frame differences | 0.43 * |
 | | Image MAE per frame + temporal Transformer | 0.41 * |
 | | Ensemble of the four VideoMAE variants | 0.45 * |
-| | Final team ensemble, trained on train + validation | 0.476 |
 | **Open world** | Video Swin-S, Kinetics-400 weights (Kristen Boitier) | 0.434 † |
 | | VideoMAE-B, SSv2 weights from HuggingFace | 0.51 |
 | | V-JEPA 2 ViT-L + attentive probe, 4 frames | 0.630 |
