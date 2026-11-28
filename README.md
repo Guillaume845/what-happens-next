@@ -26,21 +26,21 @@ In the open world, V-JEPA 2 ViT-L pretrained by Meta reaches 0.63 to 0.65. The 2
 
 ### Every model we tested
 
-| | Model | Top-1 | Measured on |
-|---|---|---|---|
-| **Closed world** | ResNet18 from scratch (course baseline) | 0.405 | validation |
-| | VideoMAE, uniform masking | 0.386 | test |
-| | **VideoMAE, anticipation-biased masking** | **0.423** | test |
-| | VideoMAE on frame differences | 0.43 | validation * |
-| | Image MAE per frame + temporal Transformer | 0.41 | validation * |
-| | Ensemble of the four VideoMAE variants | 0.45 | validation * |
-| | Final team ensemble, trained on train + validation | 0.476 | test |
-| **Open world** | Video Swin-S, Kinetics-400 weights (Kristen Boitier) | 0.434 | validation |
-| | VideoMAE-B, SSv2 weights from HuggingFace | 0.51 | test |
-| | V-JEPA 2 ViT-L + attentive probe, 4 frames | 0.630 | test |
-| | **V-JEPA 2 ViT-L + attentive probe + LoRA, 8 frames** | **0.65** | test |
+| | Model | Top-1 |
+|---|---|---|
+| **Closed world** | ResNet18 from scratch (course baseline) | 0.405 † |
+| | VideoMAE, uniform masking | 0.386 |
+| | **VideoMAE, anticipation-biased masking** | **0.423** |
+| | VideoMAE on frame differences | 0.43 * |
+| | Image MAE per frame + temporal Transformer | 0.41 * |
+| | Ensemble of the four VideoMAE variants | 0.45 * |
+| | Final team ensemble, trained on train + validation | 0.476 |
+| **Open world** | Video Swin-S, Kinetics-400 weights (Kristen Boitier) | 0.434 † |
+| | VideoMAE-B, SSv2 weights from HuggingFace | 0.51 |
+| | V-JEPA 2 ViT-L + attentive probe, 4 frames | 0.630 |
+| | **V-JEPA 2 ViT-L + attentive probe + LoRA, 8 frames** | **0.65** |
 
-Top-1 accuracy over 33 classes, on the challenge's hidden test set when the model was submitted, otherwise on the official validation folder. Uniform masking is averaged over its runs. * Team evaluation script, which scores higher than ours: anticipation-biased masking gets 0.44 on it, so these three rows rank below it.
+Top-1 accuracy over 33 classes on the challenge's hidden test set. † Not submitted, official validation folder. * Not submitted, team evaluation script, which scores higher than ours (anticipation-biased masking gets 0.44 on it).
 
 ![Calibration](figures/calibration.png)
 
